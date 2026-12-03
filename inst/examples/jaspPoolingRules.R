@@ -136,7 +136,7 @@
   result
 }
 
-.poolJaspJoint <- function(rows, completeDf, conf.level, label) {
+.poolJaspJoint <- function(rows, completeDf, conf.level, label, preserveStatistic = FALSE) {
   k <- length(rows[[1L]]$termIds)
   if (!k)
     .jaspUndefined("This nested comparison cannot be expressed as a subset of coefficients tested against zero.")
@@ -166,13 +166,24 @@
   # Multiple restrictions: pool the full covariance with the finite-df D1 test.
   q <- do.call(cbind, lapply(rows, `[[`, "estimates"))
   u <- array(unlist(lapply(rows, `[[`, "covariance"), use.names = FALSE), dim = c(k, k, length(rows)))
-  d1 <- .poolJaspD1(q, u, completeDf)
+  # The finite-df moment approximation uses 1/(t-2) and 1/(t-4).
+  # Its domain can fail even though the underlying Wald statistic exists.
+  small <- preserveStatistic && k * (length(rows) - 1L) <= 4L
+  d1 <- .poolJaspD1(q, u, if (small) NULL else completeDf, requireDf = !preserveStatistic)
+  if (preserveStatistic && (small || !is.finite(d1$v) || d1$v <= 0)) {
+    reason <- if (small)
+      "The finite-df D1 approximation requires q * (m - 1) > 4, where q is the number of restrictions and m the retained imputation count."
+    else "The finite-df D1 approximation did not produce a positive finite denominator df."
+    return(list(F = d1$F, df1 = k, df2 = NA_real_, p = NA_real_, method = "D1",
+                diagnostics = list(restrictions = k, jointRiv = d1$r, denominatorDf = NA_real_),
+                failedStatistics = c(df2 = reason, p = reason, vs = reason)))
+  }
   list(F = d1$F, df1 = k, df2 = d1$v,
        p = stats::pf(d1$F, k, d1$v, lower.tail = FALSE), method = "D1",
        diagnostics = list(restrictions = k, jointRiv = d1$r, denominatorDf = d1$v))
 }
 
-.poolJaspD1 <- function(q, u, completeDf) {
+.poolJaspD1 <- function(q, u, completeDf, requireDf = TRUE) {
   # Apply the same change of units to every imputation and the zero null.
   # D1 is invariant to this rescaling. It keeps the solves well scaled.
   scale <- sqrt(diag(apply(u, c(1L, 2L), mean)))
@@ -184,7 +195,8 @@
   kernel <- utils::getFromNamespace(".D1", "mitml")
   d1 <- tryCatch(kernel(Qhat = q, Uhat = u, df.com = completeDf),
                  error = function(e) .jaspUndefined("Finite-df D1 could not be calculated: ", conditionMessage(e)))
-  if (!is.finite(d1$F) || d1$F < 0 || !is.finite(d1$v) || d1$v <= 0 || !is.finite(d1$r) || d1$r < 0)
+  if (!is.finite(d1$F) || d1$F < 0 || (requireDf && (!is.finite(d1$v) || d1$v <= 0)) ||
+      !is.finite(d1$r) || d1$r < 0)
     .jaspUndefined("Finite-df D1 is undefined for ", nrow(q), " tested coefficients with ",
                    ncol(q), " retained imputations (F = ", signif(d1$F, 4),
                    ", denominator df = ", signif(d1$v, 4), ", relative increase in variance = ", signif(d1$r, 4), ").")

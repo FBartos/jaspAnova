@@ -1,10 +1,11 @@
 # Classical ANOVA adapter for the proposed jaspBase table API. The parent is
 # carried through shared helpers on the analysis options for this run only.
-.anovaMiTable <- function(options, ..., note = NULL, unavailable = NULL) {
+.anovaMiTable <- function(options, ..., note = NULL, unavailable = NULL, signature = NULL) {
   parent <- options[[".miParent"]]
   table <- .miTable$new(..., models = attr(parent, "miModels", exact = TRUE),
                         capture = isTRUE(attr(parent, "miCaptureEnabled", exact = TRUE)),
-                        perFitFootnotes = TRUE, anova = list(note = note, unavailable = unavailable))
+                        perFitFootnotes = TRUE, anova = list(note = note, unavailable = unavailable,
+                                                             signature = if (isTRUE(attr(parent, "miCaptureEnabled"))) signature))
   if (!is.null(parent)) table$dependOn("miPooling")
   table
 }
@@ -46,8 +47,11 @@
       display = list(labels = labels, cells = setNames(list(field), field), note = reason))
   }
   if (!length(recipes)) .miDeclarationError("No pooling rule is declared for this table.")
+  if ("vs" %in% roles)
+    settings$note <- paste(c(settings$note, "VS-MPR is the Vovk-Sellke maximum p-ratio computed from the pooled p-value."), collapse = " ")
   # Place the table note on each output; the renderer displays it once.
   for (i in seq_along(recipes)) {
+    recipes[[i]]$definition <- settings$signature
     if (!is.null(settings$note) && recipes[[i]]$rule != "unavailable")
       recipes[[i]]$display$note <- paste(c(settings$note, recipes[[i]]$display$note), collapse = " ")
   }
@@ -85,6 +89,8 @@
                  missing = "cell",
                  display = list(labels = labels, cells = as.list(setNames(names(roles), names(roles)))))
   recipe$display$confLevel <- level
+  if (any(vapply(adjustments, function(a) a$method %in% c("tukey", "scheffe"), FALSE)))
+    recipe$display$note <- "Tukey and Scheffe adjustments use the pooled t statistic and denominator df for each comparison. Their simultaneous inference is approximate."
   if (length(adjustments)) recipe$adjustments <- adjustments
   recipe
 }

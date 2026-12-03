@@ -18,7 +18,8 @@ miCapture <- function(parent, option = NULL, enabled) {
   parent
 }
 
-registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit$weights), referenceOnly = FALSE) {
+registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit$weights), referenceOnly = FALSE,
+                            fitIdentity = NULL) {
   models <- attr(parent, "miModels", exact = TRUE)
   if (!is.character(id) || length(id) != 1L || is.na(id) || !nzchar(trimws(id)) ||
       !is.character(label) || length(label) != 1L || is.na(label) || !nzchar(trimws(label)))
@@ -31,7 +32,9 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
   if (!inherits(fit, "lm") || inherits(fit, "glm"))
     stop("The mock supports ordinary linear models.")
 
-  beta <- stats::coef(fit)
+  # coef.aov can omit aliased columns. The registry checks every coefficient
+  # of the requested design, including the entries with undefined estimates.
+  beta <- fit[["coefficients"]]
   terms <- jaspBase::decodeColNames(names(beta))
   df <- stats::df.residual(fit)
   if (!length(beta) || length(terms) != length(beta) || anyNA(terms) || any(!nzchar(terms)) || anyDuplicated(terms))
@@ -47,7 +50,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
 
   models[[id]] <- list(id = id, label = label, beta = beta, terms = terms, df = df, se = se,
                        fit = fit, referenceOnly = referenceOnly,
-                       fisherR2 = !weighted && "(Intercept)" %in% terms)
+                       fisherR2 = !weighted && "(Intercept)" %in% terms, fitIdentity = fitIdentity)
   attr(parent, "miModels") <- models
   parent
 }
@@ -81,6 +84,11 @@ createJaspTable <- function(..., parent = NULL, perFitFootnotes = FALSE) {
       modelTable <- any(vapply(private$annotations, function(a) is.list(a) && identical(a$stat, "model"), FALSE))
       if ((modelTable || !is.null(private$anova)) && length(private$models))
         metadata$.miModels <- as.character(jsonlite::toJSON(lapply(private$models, `[[`, "terms")))
+      if (!is.null(private$anova)) {
+        fitIdentity <- private$models[["anova"]]$fitIdentity
+        if (!is.null(fitIdentity))
+          metadata$.miFitIdentity <- as.character(jsonlite::toJSON(fitIdentity, auto_unbox = TRUE))
+      }
       if (private$perFitFootnotes) metadata$.miPerFitFootnotes <- "true"
       private$declareHidden(names(metadata))
       for (field in names(metadata)) private$setField(field, metadata[[field]])
@@ -179,10 +187,12 @@ createJaspTable <- function(..., parent = NULL, perFitFootnotes = FALSE) {
       }
       invisible(NULL)
     },
-    mi = function(family = NULL, adjust = "none", null = 0, scaledCrossproduct = NULL, rowOrder = FALSE) {
+    mi = function(family = NULL, adjust = "none", null = 0, scaledCrossproduct = NULL, rowOrder = FALSE, note = NULL) {
+      if (!is.null(note) && private$capture && !is.null(private$anova))
+        private$anova$note <- paste(unique(c(private$anova$note, as.character(note))), collapse = " ")
       if (rowOrder) private$rowOrder <- TRUE
       if (!is.null(scaledCrossproduct)) private$scaledCrossproduct <- scaledCrossproduct
-      if ((!rowOrder && is.null(scaledCrossproduct)) || !missing(family) || !missing(adjust) || !missing(null))
+      if ((!rowOrder && is.null(note) && is.null(scaledCrossproduct)) || !missing(family) || !missing(adjust) || !missing(null))
         private$contrasts <- list(family = family, adjust = adjust, null = null)
       private$checkDeclarationOrder()
     },
@@ -201,7 +211,7 @@ createJaspTable <- function(..., parent = NULL, perFitFootnotes = FALSE) {
 
 .miTableFieldTypes <- c(
   .miRowIndex = "integer",
-  .miPooling = "string", .miModels = "string", .miPerFitFootnotes = "string",
+  .miPooling = "string", .miModels = "string", .miFitIdentity = "string", .miPerFitFootnotes = "string",
   .miModelId = "string", .miTermId = "string", .miCompleteDf = "integer",
   .miRole = "string", .miRow = "string", .miScale = "string", .miBeta = "number", .miGram = "string",
   .miHypothesisId = "string", .miReferenceModelId = "string", .miTermIds = "string",

@@ -17,6 +17,7 @@
 
 .jaspPoolingRules$anovaSigned <- list(
   requiredInputs = "operands",
+  allowMissing = TRUE,
   statistics = c(.jaspPoolingRules$jointZero$statistics, list(vs = 0)),
   readInputs = .readJaspAnovaSigned,
   pool = function(rows, df, level, label) {
@@ -35,28 +36,41 @@
       row$termIds <- as.character(seq_along(row$estimates))
       row
     })
-    test <- .poolJaspJoint(joint, reference$nativeErrorDf, level, label)
-    test$vs <- jaspBase::VovkSellkeMPR(test$p)
+    test <- .poolJaspJoint(joint, reference$nativeErrorDf, level, label, preserveStatistic = TRUE)
+    test$vs <- if (is.na(test$p)) NA_real_ else jaspBase::VovkSellkeMPR(test$p)
     test
   }
 )
 
 .jaspAnovaD2Rule <- function(source) {
-  required <- c("statistic", "testDf", if (source == "levene") "completeDf")
-  list(requiredInputs = required, nullableInputs = "statistic",
+  numericInputs <- c("statistic", "nativeDf", if (source == "levene") "nativeErrorDf")
+  required <- c(numericInputs, if (source != "welch") "grouping")
+  testName <- switch(source, levene = "Levene", rank = "Kruskal-Wallis", welch = "Welch")
+  list(requiredInputs = required, nullableInputs = numericInputs,
     statistics = list(F = 0, df1 = 0L, df2 = 0, p = 0, vs = 0),
     readInputs = function(values, id) {
-      if (!is.numeric(values$testDf) || values$testDf < 1L || values$testDf != trunc(values$testDf) ||
-          values$testDf > .Machine$integer.max || !is.numeric(values$statistic) || isTRUE(values$statistic < 0))
-        .jaspImputationFailure("operand", "Invalid omnibus statistic or numerator degrees of freedom for ", id, ".")
+      if (source != "welch" && !is.character(values$grouping))
+        .jaspImputationFailure("operand", "Invalid grouping metadata for ", id, ".")
       values
     },
     pool = function(rows, df, level, label) {
-      q <- as.integer(rows[[1L]]$testDf)
+      dfs <- vapply(rows, `[[`, 0, "nativeDf")
+      if (anyNA(dfs) || any(dfs < 1L | dfs != trunc(dfs) | dfs > .Machine$integer.max))
+        .jaspUndefined("D2 requires valid ", testName, " numerator degrees of freedom in every retained imputation.")
+      if (source == "levene") {
+        errorDf <- vapply(rows, `[[`, 0, "nativeErrorDf")
+        if (anyNA(errorDf) || any(errorDf < 1L))
+          .jaspUndefined("D2 requires valid Levene denominator degrees of freedom in every retained imputation.")
+        dfs <- cbind(dfs, errorDf)
+      }
+      if (NROW(unique(dfs)) != 1L ||
+          (source != "welch" && length(unique(vapply(rows, `[[`, "", "grouping"))) != 1L))
+        .jaspUndefined("The ", testName, " grouping or complete-data degrees of freedom changed across retained imputations.")
+      q <- as.integer(dfs[1L])
       d <- vapply(rows, `[[`, 0, "statistic")
       if (source != "rank") d <- q * d
-      if (any(!is.finite(d)))
-        .jaspUndefined("D2 requires a finite complete-data statistic in every retained imputation.")
+      if (any(!is.finite(d)) || any(d < 0))
+        .jaspUndefined("D2 requires a finite, nonnegative complete-data statistic in every retained imputation.")
       test <- utils::getFromNamespace(".D2", "mitml")(d = d, k = q)
       if (!is.finite(test$F) || !is.finite(test$r) || is.na(test$v) || test$v <= 0)
         .jaspUndefined("D2 could not produce a finite test statistic and a positive denominator df.")

@@ -19,15 +19,21 @@
 
 .jaspPoolingRules$anovaScalar <- list(
   requiredInputs = c("estimate", "stdError", "completeDf"), nullableInputs = c("estimate", "stdError", "completeDf"),
-  statistics = .jaspPoolingRules$rubinScalar$statistics,
+  statistics = .jaspPoolingRules$rubinScalar$statistics, allowMissing = TRUE,
   readInputs = function(values, id) {
     list(estimate = values$estimate, stdError = values$stdError, dfcom = values$completeDf)
   },
   pool = function(rows, df, level, label) {
     dfs <- unique(vapply(rows, `[[`, 0, "dfcom"))
     se <- vapply(rows, `[[`, 0, "stdError")
-    if (length(dfs) != 1L || !is.finite(dfs) || dfs <= 0 || anyNA(se) || any(se <= 0))
-      .jaspUndefined("Scalar inference requires a common positive complete-data df and positive sampling SEs.")
+    if (length(dfs) != 1L || !is.finite(dfs) || dfs <= 0 || anyNA(se) || any(se <= 0)) {
+      result <- .jaspPoolingRules$anovaVariance$pool(rows, NULL, NULL, label)
+      inference <- c("df", "t", "p", "lower", "upper")
+      result[inference] <- rep(list(NA_real_), length(inference))
+      reason <- "Scalar inference requires a common positive complete-data df and positive sampling SEs."
+      result$failedStatistics <- c(result$failedStatistics, setNames(rep(reason, length(inference)), inference))
+      return(result)
+    }
     .poolJaspScalar(vapply(rows, `[[`, 0, "estimate"), se, dfs, level)
   })
 .jaspPoolingRules$unavailable <- list(
@@ -51,16 +57,18 @@
       } else {
         for (i in indices) {
           row <- rows[[i]]
-          if (inherits(row, "jaspPoolingUndefined")) next
+          if (inherits(row, "jaspPoolingUndefined") || !is.finite(row$df)) next
           if (statistic == "p") {
             output[[field]][i] <- switch(a$method,
-              tukey = if (row$df < 2) NA_real_ else stats::ptukey(abs(row$t) * sqrt(2), n, row$df, lower.tail = FALSE),
+              tukey = if (n == 2L) row$p else if (row$df < 2) NA_real_
+                      else stats::ptukey(abs(row$t) * sqrt(2), n, row$df, lower.tail = FALSE),
               scheffe = stats::pf(row$t^2 / n, n, row$df, lower.tail = FALSE))
           } else {
             critical <- switch(a$method,
               bonferroni = stats::qt((1 - level) / (2 * n), row$df, lower.tail = FALSE),
               sidak = stats::qt(-expm1(log(level) / n) / 2, row$df, lower.tail = FALSE),
-              tukey = if (row$df < 2) NA_real_ else stats::qtukey(level, n, row$df) / sqrt(2),
+              tukey = if (n == 2L) stats::qt((1 - level) / 2, row$df, lower.tail = FALSE)
+                      else if (row$df < 2) NA_real_ else stats::qtukey(level, n, row$df) / sqrt(2),
               scheffe = sqrt(n * stats::qf(level, n, row$df)))
             margin <- critical * row$se
             output[[field]][i] <- if (statistic == "lower") row$estimate - margin else row$estimate + margin

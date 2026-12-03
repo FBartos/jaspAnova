@@ -359,7 +359,8 @@
     }, "")
     statistics <- job$columns[main$cells]
     quantity <- switch(job$rule,
-      sampleMean =, anovaScalar =, rubinScalar = if ("estimate" %in% statistics) titles[match("estimate", statistics)] else titles[1L],
+      sampleMean =, anovaScalar =, rubinScalar = if ("estimate" %in% statistics) titles[match("estimate", statistics)]
+                                                else gettext("Model estimate used for the parametric test"),
       anovaSigned =, anovaRankD2 =, anovaLeveneD2 =, anovaWelchD2 =, jointZero =, likelihoodD2 =
         if ("F" %in% statistics) titles[match("F", statistics)] else .escapeJaspPoolingText(id),
       paste(titles, collapse = " / ")
@@ -451,9 +452,9 @@
   combinedDesign = list(symbol = "&thinsp;<sup>G</sup>", label = "Decomposition of the average normalized design cross-product"),
   D1 = list(symbol = "\u2020", label = "D1 pooled Wald test"),
   D2 = list(symbol = "\u2021", label = "D2 pooled likelihood-ratio statistics"),
-  D2Wald = list(symbol = "&thinsp;<sup>D2</sup>", label = "D2 pooled Levene statistics with a chi-square approximation"),
-  D2Rank = list(symbol = "&thinsp;<sup>D2</sup>", label = "D2 pooled Kruskal-Wallis chi-square statistics"),
-  D2Welch = list(symbol = "&thinsp;<sup>D2</sup>", label = "D2 pooled Welch statistics with a chi-square approximation"),
+  D2Wald = list(symbol = "&thinsp;<sup>D2</sup>", label = "D2 pooled Levene statistics with a chi-square approximation (untruncated F)"),
+  D2Rank = list(symbol = "&thinsp;<sup>D2</sup>", label = "D2 pooled Kruskal-Wallis chi-square statistics (untruncated F)"),
+  D2Welch = list(symbol = "&thinsp;<sup>D2</sup>", label = "D2 pooled Welch statistics with a chi-square approximation (untruncated F)"),
   Rubin = list(symbol = "&thinsp;<sup>R</sup>",
                label = "Rubin's rules with Barnard-Rubin degrees of freedom (one-df F tests, when present, use the squared pooled t)"),
   fisherZ = list(symbol = "&thinsp;<sup>z</sup>", label = "Fisher z pooling"),

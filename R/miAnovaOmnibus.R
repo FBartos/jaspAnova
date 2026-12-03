@@ -12,10 +12,11 @@
       length(c(col("F"), col("chisq"))) != 1L)
     .miDeclarationError("ANOVA omnibus pooling requires row IDs, a design signature, statistic, numerator df and p roles.")
 
-  recipe <- function(id, rule, inputs, columns, select = NULL, note = NULL, extra = list(), selector = type) {
+  recipe <- function(id, rule, inputs, columns, select = NULL, note = NULL, extra = list(), selector = type,
+                     rowIdentity = identity) {
     display <- list(labels = visibleLabels, cells = as.list(setNames(names(columns), names(columns))))
     if (!is.null(note)) display$note <- note
-    result <- list(id = id, rule = rule, keys = keys, carry = carry, identity = identity, inputs = inputs,
+    result <- list(id = id, rule = rule, keys = keys, carry = carry, identity = rowIdentity, inputs = inputs,
                    columns = c(columns, extra), display = display)
     if (!is.null(select)) result$where <- list(field = selector, value = select)
     result
@@ -35,7 +36,7 @@
     brown <- recipe("brownOmnibus", "anovaBrownUnavailable", list(), outputs, "brown")
     brownResidual <- recipe("brownResidualDf", "anovaBrownUnavailable", list(), outputs[df1], "brownResidual")
     welch <- recipe("welchOmnibus", "anovaWelchD2",
-      list(statistic = col("F"), testDf = df1), outputs, "welch",
+      list(statistic = col("F"), nativeDf = df1), outputs, "welch",
       paste("D2 combines the completed-data Welch statistics using a large-sample chi-square approximation to df times F.",
             "The Welch residual row has imputation-specific denominator degrees of freedom.",
             "See the accompanying table for the pooled denominator degrees of freedom."),
@@ -49,13 +50,15 @@
   }
 
   if (length(col("chisq"))) {
-    test <- recipe("rankOmnibus", "anovaRankD2", list(statistic = col("chisq"), testDf = col("df1")), outputs,
+    test <- recipe("rankOmnibus", "anovaRankD2",
+      list(statistic = col("chisq"), nativeDf = col("df1"), grouping = identity), outputs,
       note = "Statistic is the pooled D2 F from the completed-data Kruskal-Wallis chi-square statistics. The df column gives its numerator degrees of freedom. See the accompanying table for denominator degrees of freedom.",
-      extra = list(.miOmnibusDf2 = "df2"))
+      extra = list(.miOmnibusDf2 = "df2"), rowIdentity = NULL)
   } else {
     test <- recipe("leveneOmnibus", "anovaLeveneD2",
-      list(statistic = col("F"), testDf = col("df1"), completeDf = col("df2")), outputs,
-      note = "D2 combines the completed-data Levene statistics using a large-sample chi-square approximation to df1 times F. The pooled F uses the denominator degrees of freedom shown here.")
+      list(statistic = col("F"), nativeDf = col("df1"), nativeErrorDf = col("df2"), grouping = identity), outputs,
+      note = "D2 combines the completed-data Levene statistics using a large-sample chi-square approximation to df1 times F. The pooled F uses the denominator degrees of freedom shown here.",
+      rowIdentity = NULL)
   }
   list(test)
 }

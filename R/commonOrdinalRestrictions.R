@@ -23,6 +23,12 @@
   if(length(options[["restrictedModels"]]) == 0) return()
 
   models <- .aorGetFittedModels(container, dataset, options, analysis)
+  if (length(models[["restricted"]]) && isTRUE(attr(options[[".miParent"]], "miCaptureEnabled", exact = TRUE))) {
+    models[["restricted"]] <- lapply(models[["restricted"]], function(model) {
+      if (!isTryError(model)) model$miSignature <- .aorRestrictionSignature(model$fit)
+      model
+    })
+  }
 
   unrestricted <- models[['unrestricted']][['fit']]
   .aorModelComparison      (unrestricted, container, dataset, options, models, analysis)
@@ -129,6 +135,15 @@
 }
 
 # Fitting ----
+.aorRestrictionSignature <- function(fit) {
+  # The fitted matrix encodes inequality direction and puts equality rows first.
+  model <- fit[["model.org"]]
+  .miAnovaHash(list(coefficients = names(fit[["b.restr"]]),
+                    levels = model[["xlevels"]], contrasts = model[["contrasts"]],
+                    constraints = unname(fit[["constraints"]]), rhs = unname(fit[["rhs"]]),
+                    equalities = fit[["neq"]]))
+}
+
 .aorGetUnrestrictedModel <- function(container, dataset, options, analysis) {
   if(!is.null(container[["stateUnrestricted"]])) return(container[["stateUnrestricted"]]$object)
 
@@ -426,12 +441,19 @@
     ready <- FALSE
   }
 
-  .aorModelComparisonTable              (modelComparisonContainer, options, modelComparison, ready)
-  .aorModelComparisonMatrix             (modelComparisonContainer, options, modelComparison, ready)
-  .aorModelComparisonCompareCoefficients(modelComparisonContainer, options, modelComparison, models, ready)
+  signature <- NULL
+  if (ready && isTRUE(attr(options[[".miParent"]], "miCaptureEnabled", exact = TRUE))) {
+    signature <- .miAnovaHash(list(
+      hypotheses = lapply(models[["restricted"]], `[[`, "miSignature"),
+      comparison = options[["restrictedModelComparison"]]
+    ))
+  }
+  .aorModelComparisonTable              (modelComparisonContainer, options, modelComparison, ready, signature)
+  .aorModelComparisonMatrix             (modelComparisonContainer, options, modelComparison, ready, signature)
+  .aorModelComparisonCompareCoefficients(modelComparisonContainer, options, modelComparison, models, ready, signature)
 }
 
-.aorModelComparisonTable <- function(container, options, modelComparison, ready) {
+.aorModelComparisonTable <- function(container, options, modelComparison, ready, signature) {
   if(!is.null(container[["comparisonTable"]])) return()
 
   if(ready) {
@@ -447,6 +469,7 @@
   comparisonTable <- .anovaMiTable(options, title = gettext("Model Comparison Table"),
                                    position = 1,
                                    dependencies = c("restrictedModelComparisonWeights", "restrictedModelComparisonReference"),
+                                   signature = signature,
                                    note = gettext("Log-likelihoods, penalties, and information criteria are descriptive averages across completed datasets."))
   comparisonTable$mi(rowOrder = TRUE)
   weight <- mi("unavailable", reason = gettext("Order-restricted information-criterion weights and their ratios require a model comparison that combines evidence across imputations."))
@@ -507,7 +530,7 @@
 }
 
 
-.aorModelComparisonMatrix <- function(container, options, modelComparison, ready) {
+.aorModelComparisonMatrix <- function(container, options, modelComparison, ready, signature) {
   if(!is.null(container[["comparisonMatrix"]]) || !options[["restrictedModelComparisonMatrix"]]) return()
 
   if(ready) {
@@ -519,6 +542,7 @@
   comparisonMatrix <- .anovaMiTable(options, title = gettextf("Relative %s-Weights", toupper(type)),
                                     position = 2,
                                     dependencies = c("restrictedModelComparisonMatrix"),
+                                    signature = signature,
                                     unavailable = gettext("Relative information-criterion weights require a model comparison that combines evidence across imputations."))
   comparisonMatrix$addColumnInfo(name = "model", title = gettext("Model"), mi = mi("id"))
   container[["comparisonMatrix"]] <- comparisonMatrix
@@ -543,12 +567,13 @@
   }
 }
 
-.aorModelComparisonCompareCoefficients <- function(container, options, modelComparison, models, ready) {
+.aorModelComparisonCompareCoefficients <- function(container, options, modelComparison, models, ready, signature) {
   if(!is.null(container[["coefficientsTable"]]) || !options[["restrictedModelComparisonCoefficients"]]) return()
 
   coefficientsTable <- .anovaMiTable(options, title = gettext("Coefficients Comparison"),
                                      position = 3,
                                      dependencies = c("restrictedModelComparisonCoefficients", "restrictedModelComparisonCoefficientsHighlight"),
+                                     signature = signature,
                                      note = gettext("Reported coefficients are descriptive averages across completed datasets."))
   coefficientsTable$showSpecifiedColumnsOnly <- TRUE
   coefficientsTable$addColumnInfo(name = "coef", title = gettext("Coefficient"), type = "string", mi = mi("id"))
@@ -655,7 +680,7 @@
 }
 
 .aorModelRestrictionMatrix <- function(container, model, options) {
-  restrictionMatrix <- .anovaMiTable(options, title = gettext("Restriction Matrix"))
+  restrictionMatrix <- .anovaMiTable(options, title = gettext("Restriction Matrix"), signature = model$miSignature)
   restrictionMatrix$mi(rowOrder = TRUE)
   container[["restrictionMatrix"]] <- restrictionMatrix
 
@@ -686,7 +711,8 @@
     gettext("Reported coefficients average the bootstrap medians across completed datasets.")
   else
     gettext("Reported coefficients are descriptive averages across completed datasets.")
-  coefficientsTable <- .anovaMiTable(options, title = gettext("Coefficients"), note = pointNote)
+  coefficientsTable <- .anovaMiTable(options, title = gettext("Coefficients"), note = pointNote,
+                                     signature = model$miSignature)
   container[["coefficientsTable"]] <- coefficientsTable
 
   coefs <- model[["coefficients"]]
@@ -724,6 +750,7 @@
   if(!is.null(container[["ihtTable"]]) || !model[["informedHypothesisTest"]]) return()
 
   ihtTable <- .anovaMiTable(options, title = gettext("Informative Hypothesis Tests"), position = 3,
+                           signature = model$miSignature,
                            unavailable = gettext("Pooling informative hypothesis tests requires a joint test for the imposed restrictions and their hypothesis-specific reference distributions."))
   container[["ihtTable"]] <- ihtTable
   ihtTable$showSpecifiedColumnsOnly <- TRUE
@@ -837,7 +864,7 @@
   else
     gettext("Reported marginal means are descriptive averages across completed datasets.")
   marginalMeansTable <- .anovaMiTable(options, title = paste(variables, collapse = " \u273B "),
-                                      position = position, note = pointNote)
+                                      position = position, note = pointNote, signature = model$miSignature)
   container[[tableName]] <- marginalMeansTable
 
   marginalMeansTable$showSpecifiedColumnsOnly <- TRUE

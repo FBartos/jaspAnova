@@ -56,8 +56,16 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   .anovaCheckErrors(dataset, options, ready)
 
   .anovaModelContainer(anovaContainer, dataset, options, ready)
-  if (ready && capture && !is.null(anovaContainer[["model"]]))
-    options$.miParent <- registerMiModel(options$.miParent, "anova", anovaContainer[["model"]]$object)
+  if (ready && capture && !is.null(anovaContainer[["model"]])) {
+    fit <- anovaContainer[["model"]]$object
+    fitIdentity <- list(
+      n = nrow(fit$model),
+      design = .miAnovaHash(list(model = .miAnovaFitIdentity(fit, sample = FALSE),
+                                weightVariable = if (!is.null(fit$weights)) options$wlsWeights)),
+      sample = .miAnovaHash(row.names(fit$model)),
+      weights = .miAnovaHash(as.double(fit$weights)))
+    options$.miParent <- registerMiModel(options$.miParent, "anova", fit, fitIdentity = fitIdentity)
+  }
 
   .anovaTable(anovaContainer, options, ready)
 
@@ -980,7 +988,6 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       bonfAdjustCIlevel <- if ("none" %in% postHocCorrections) options[["postHocCiLevel"]] else .computeBonferroniConfidence(options[["postHocCiLevel"]],
                                                                                                                              numberOfLevels = numberOfLevels)
 
-      allContrasts <- strsplit(as.character(resultPostHoc[[1]]$contrast), split = " - ")
       # if there is p-adjustment, then add footnote
       if (nrow(resultPostHoc[[1]]) > 1 && any(grepl(attr(resultPostHoc[[1]], "mesg"), pattern = "P value adjustment")))
         postHocStandardContainer[[thisVarNameRef]]$addFootnote(.getCorrectionFootnoteAnova(resultPostHoc[[1]],
@@ -992,21 +999,32 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       if (length(avFootnote) != 0) {
         avTerms <- strsplit(gsub(avFootnote, pattern = "Results are averaged over the levels of: ", replacement = ""),
                                  ", ")[[1]]
-        postHocStandardContainer[[thisVarNameRef]]$addFootnote(gettextf("Results are averaged over the levels of: %s", paste(avTerms, collapse = ", ")))
+        averagingNote <- gettextf("Results are averaged over the levels of: %s", paste(avTerms, collapse = ", "))
+        postHocStandardContainer[[thisVarNameRef]]$addFootnote(averagingNote)
+        postHocStandardContainer[[thisVarNameRef]]$mi(note = averagingNote)
       }
       allPvalues <- do.call(cbind, lapply(resultPostHoc, function(x) x$p.value))
       colnames(allPvalues) <- postHocCorrections
       resultPostHoc <- cbind(resultPostHoc[[1]], allPvalues)
 
-      resultPostHoc[["contrast_A"]] <- lapply(allContrasts, `[[`, 1L)
-      resultPostHoc[["contrast_B"]] <- lapply(allContrasts, `[[`, 2L)
+      # Use the signed grid rows so delimiters in level labels do not split a pair.
+      weights <- coef(pairwise)
+      gridColumns <- seq_along(postHocVariables[[postHocVarIndex]])
+      grid <- weights[gridColumns]
+      displayGrid <- grid[setdiff(names(grid), byVariable[termIndex])]
+      labels <- do.call(paste, c(unname(as.list(displayGrid)), sep = emmeans::get_emm_option("sep")))
+      parens <- emmeans::get_emm_option("parens")
+      if (is.character(parens) && length(parens)) {
+        parenthesized <- grepl(parens[1L], labels) & !grepl(" - ", labels, fixed = TRUE)
+        delimiters <- if (length(parens) >= 3L) parens[2:3] else c("(", ")")
+        labels[parenthesized] <- paste0(delimiters[1L], labels[parenthesized], delimiters[2L])
+      }
+      pairRows <- vapply(weights[-gridColumns], function(w) c(which(w > 0), which(w < 0)), integer(2))
+      resultPostHoc[["contrast_A"]] <- unname(labels[pairRows[1L, ]])
+      resultPostHoc[["contrast_B"]] <- unname(labels[pairRows[2L, ]])
       if (isTRUE(options$miPooling)) {
-        # A formatted pair label can be ambiguous when a level contains " - ".
-        weights <- coef(pairwise)
-        gridColumns <- seq_along(postHocVariables[[postHocVarIndex]])
-        grid <- weights[gridColumns]
-        resultPostHoc[[".miPair"]] <- vapply(weights[-gridColumns], function(w)
-          .anovaMiPairKey(grid[w > 0, , drop = FALSE], grid[w < 0, , drop = FALSE]), "")
+        resultPostHoc[[".miPair"]] <- vapply(seq_len(ncol(pairRows)), function(i)
+          .anovaMiPairKey(grid[pairRows[1L, i], , drop = FALSE], grid[pairRows[2L, i], , drop = FALSE]), "")
         if (options$postHocTypeStandardBootstrap) {
           resultPostHoc[[".miEstimate"]] <- resultPostHoc[["estimate"]]
           resultPostHoc[[".miSE"]] <- resultPostHoc[["SE"]]
@@ -1044,14 +1062,11 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
         ## Computation
         nComparisons <- nrow(resultPostHoc)
-        bootstrapPostHoc <- try(boot::boot(data = dataset, statistic = .bootstrapPostHoc,
-                                           R = options[["postHocTypeStandardBootstrapSamples"]],
-                                           options = options,
-                                           nComparisons = nrow(resultPostHoc),
-                                           postHocVariablesListV = postHocVariablesListV,
-                                           postHocVarIndex = postHocVarIndex,
-                                           by = byVariable[termIndex]),
-                                silent = TRUE)
+        bootstrapStatistic <- function(data, indices)
+          .bootstrapPostHoc(data, indices, options, nComparisons, postHocVariablesListV,
+                            postHocVarIndex, byVariable[termIndex])
+        bootstrapPostHoc <- try(boot::boot(data = dataset, statistic = bootstrapStatistic,
+                                           R = options[["postHocTypeStandardBootstrapSamples"]]), silent = TRUE)
 
         if (jaspBase::isTryError(bootstrapPostHoc)) {
           postHocStandardContainer[[thisVarNameRef]]$setError(bootstrapPostHoc)
@@ -1219,7 +1234,9 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   .createPostHocGamesTable <- function(myTitle) {
 
-    postHocTable <- .anovaMiTable(options, title = gettextf("Games-Howell Post Hoc Comparisons - %s", myTitle))
+    meansNote <- gettext("Results based on uncorrected means.")
+    postHocTable <- .anovaMiTable(options, title = gettextf("Games-Howell Post Hoc Comparisons - %s", myTitle),
+                                  note = meansNote)
     postHocTable$mi(family = "gamesHowell", adjust = "none")
     simultaneous <- mi("unavailable", reason = gettext("Games-Howell simultaneous inference requires a joint reference distribution for pooled unequal-variance comparisons."))
     welch <- mi("unavailable", reason = gettext("The Welch degrees of freedom can differ across imputations; this pooled variance has no Welch reference distribution."))
@@ -1240,7 +1257,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     postHocTable$addColumnInfo(name="pTukey", title=gettext("p<sub>tukey</sub>"), type="pvalue", mi = simultaneous)
 
     postHocTable$showSpecifiedColumnsOnly <- TRUE
-    postHocTable$addFootnote(message = gettext("Results based on uncorrected means."))
+    postHocTable$addFootnote(message = meansNote)
 
     return(postHocTable)
   }
@@ -1322,7 +1339,9 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   .createPostHocDunnettTable <- function(myTitle) {
 
-    postHocTable <- .anovaMiTable(options, title = gettextf("Dunnett Post Hoc Comparisons - %s", myTitle))
+    meansNote <- gettext("Results based on uncorrected means.")
+    postHocTable <- .anovaMiTable(options, title = gettextf("Dunnett Post Hoc Comparisons - %s", myTitle),
+                                  note = meansNote)
     postHocTable$mi(family = "dunnett", adjust = "none")
     simultaneous <- mi("unavailable", reason = gettext("Dunnett simultaneous inference requires the joint covariance and reference distribution for pooled control comparisons."))
 
@@ -1341,7 +1360,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     postHocTable$addColumnInfo(name=".miDf", type="number", mi = mi("df"), visible = FALSE)
 
     postHocTable$showSpecifiedColumnsOnly <- TRUE
-    postHocTable$addFootnote(message = gettext("Results based on uncorrected means."))
+    postHocTable$addFootnote(message = meansNote)
 
     return(postHocTable)
   }
@@ -1548,10 +1567,10 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                        label = gettext("Bootstrapping Marginal Means"))
 
       anovaFormula <- as.formula(paste("~", terms.base64[i]))
-      bootstrapMarginalMeans <- try(boot::boot(data = dataset, statistic = .bootstrapMarginalMeans,
-                                               R = options[["marginalMeanBootstrapSamples"]],
-                                               options = options, nRows = nRows,
-                                               anovaFormula = anovaFormula), silent = TRUE)
+      bootstrapStatistic <- function(data, indices)
+        .bootstrapMarginalMeans(data, indices, options, nRows, anovaFormula)
+      bootstrapMarginalMeans <- try(boot::boot(data = dataset, statistic = bootstrapStatistic,
+                                               R = options[["marginalMeanBootstrapSamples"]]), silent = TRUE)
 
       if (jaspBase::isTryError(bootstrapMarginalMeans)) {
         marginalMeansContainer[[thisVarName]]$setError(bootstrapMarginalMeans)
@@ -1874,10 +1893,12 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   dunnVariables <- options[["kruskalWallisFactors"]]
   dependentVar <- options[["dependent"]]
   ignoredNote <- .anovaKruskalIgnoredNote(options)
+  effectSizeNote <- gettext("Rank-biserial correlation based on individual Mann-Whitney tests.")
 
   .createPostHocDunnTable <- function(myTitle) {
 
-    postHocTable <- .anovaMiTable(options, title = gettextf("Dunn's Post Hoc Comparisons - %s", myTitle))
+    postHocTable <- .anovaMiTable(options, title = gettextf("Dunn's Post Hoc Comparisons - %s", myTitle),
+                                  note = paste(c(effectSizeNote, ignoredNote), collapse = " "))
     rankTest <- mi("unavailable", reason = gettext("Pooling Dunn's inference requires a reference distribution for the pooled signed rank contrasts and their tie corrections."))
 
     postHocTable$addColumnInfo(name="contrast",   title=gettext("Comparison"),      type="string", mi = mi("id"))
@@ -1956,7 +1977,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     if (isTRUE(options$miPooling))
       dunnResult[[".miPair"]] <- utils::combn(variableLevels, 2L, function(pair) .anovaMiPairKey(pair[1L], pair[2L]))
     kruskalContainer[["dunnContainer"]][[dunnVar]]$setData(dunnResult)
-    kruskalContainer[["dunnContainer"]][[dunnVar]]$addFootnote(message = gettext("Rank-biserial correlation based on individual Mann-Whitney tests."))
+    kruskalContainer[["dunnContainer"]][[dunnVar]]$addFootnote(message = effectSizeNote)
     if (!is.null(ignoredNote))
       kruskalContainer[["dunnContainer"]][[dunnVar]]$addFootnote(ignoredNote)
 

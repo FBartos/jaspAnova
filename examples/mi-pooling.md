@@ -14,7 +14,11 @@ values <- poolJaspResults(completedRuns, reference)
 
 Choose a reference run that contains the intended factor levels, model terms, contrast families and table rows. Its estimates do not contribute to the pool. The default stops on an incompatible imputation. `on_failure = "drop"` excludes the entire incompatible run, reports the reason, and uses the same retained imputations in every table. At least two must remain. Undefined statistics get a cell-specific explanation. A broken declaration affects its table. Save the reference and completed results to pool them again in a fresh session.
 
+The fitted response, coefficient coordinates and factor coding identify the analysis even when the main table is unavailable. A full reference also identifies the ordered analysis sample and fixed WLS weights. If the reference uses fewer cases, conflicting samples or weights among the completed fits require a full reference. Order-restricted tables also check their fitted constraints and right-hand sides. Two restriction models can have the same label and test opposite hypotheses.
+
 ## Classical ANOVA table coverage
+
+Capture requires a full-rank fitted model with a finite estimate and positive SE for every requested coefficient. Ordinary Type I or II ANOVA can still report individual estimable terms in a rank-deficient design. Such a fit fails the MI registry and is handled by the selected run-failure policy. For full-rank joint tests with few imputations, a finite D1 F can exist even when its finite-df reference is unavailable. The report retains F and numerator df; it marks denominator df, p and VS-MPR unavailable when q × (m − 1) ≤ 4 or the reference df cannot be calculated.
 
 | Native output | What the pooled report shows |
 |---|---|
@@ -23,7 +27,7 @@ Choose a reference run that contains the intended factor levels, model terms, co
 | Levene and simple main effects | Levene uses D2 on numerator df times the completed-data F, a large-sample approximation. Simple effects use the tested subset and the full model's error term, checked against the native F. |
 | Contrasts and contrast coefficients | Signed contrasts and, when supplied by emmeans, standardized effects use their respective estimates, sampling SEs and df. The weights table carries a weight only when it agrees across fits. |
 | Marginal means | Rubin estimates, total SEs and pointwise or multiplicity-adjusted intervals. Tests against zero are recomputed from the pooled estimates. Results retain their reference-grid coordinates. |
-| Standard and conditional post hoc | Pool each signed pair first. Apply each requested supported p-value or CI correction to the pooled tests within the original family, respecting the conditioning factor. A standardized effect uses its own uncertainty. |
+| Standard and conditional post hoc | Pool each signed pair first. Apply Bonferroni, Holm, BH, Šidák, Tukey or Scheffé to the pooled tests within the original family. Tukey uses the number of means, and Scheffé uses the estimable contrast rank. Intervals follow the native interval correction. A standardized effect uses its own uncertainty. |
 | Games–Howell and Dunnett | Games–Howell provides its signed difference and total SE. Its unequal-variance reference df can change across fits. Dunnett provides scalar inference where its underlying model supplies the inputs. The simultaneous Dunnett reference distribution and the Games–Howell familywise test are unavailable. |
 | Bootstrap and letter-based grouping | Parametric test columns can use their original model estimates and SEs. Bootstrap medians, bias, bootstrap SEs and BCa limits have no combined bootstrap/MI rule here. The letter display requires a complete set of pooled grouping decisions. |
 | Kruskal–Wallis and Dunn | Pool the Kruskal–Wallis chi-square statistics using D2 and report the resulting F and df. Rank effect-size points, Dunn mean ranks and rank-biserial correlations are descriptive summaries. Dunn z and p columns and rank effect-size intervals identify their missing pooling methods. |
@@ -33,7 +37,11 @@ Choose a reference run that contains the intended factor levels, model terms, co
 
 The ANOVA hypotheses determine the rule. The regression-specific choice between a coefficient test and a nested likelihood-ratio test does not define an ANOVA term test. Keep `rules = list()` for this analysis. The ordinary, repeated-measures, Bayesian and ANCOVA forms remain independent of the classical ANOVA capture option. Plots, export columns and empty error placeholders are outside the table pooler.
 
+When a factor is imputed, changing cell counts can change the restriction implicit in a Type I or II test. The report marks that term when its fitted restriction differs across imputations. A change in the groups available to Levene's test affects the Levene result. If an enabled table loses an entire required row, the shared run-selection policy applies to the structural mismatch.
+
 ## Maintainer implementation
+
+D2 uses the untruncated statistic from mitml. With large variation between imputations the resulting F can be negative and its reported p-value is 1. Standard Tukey and Scheffé corrections use the reference formulas with pooled t statistics and row-specific df. These are approximations to simultaneous inference.
 
 The source of the copied setup is [jaspRegression at 86c5cf7](https://github.com/FBartos/jaspRegression/tree/86c5cf76d636772ef6f5fbe6d0eb4fd2bc198765). The general capture mock is in [jaspBasePoolingMock.R](../R/jaspBasePoolingMock.R). The two ANOVA adapters translate [ordinary column roles](../R/miAnovaTables.R) and [term hypotheses](../R/miAnovaOmnibus.R) into saved declarations.
 

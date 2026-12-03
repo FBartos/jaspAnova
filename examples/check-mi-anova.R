@@ -36,6 +36,16 @@ checkTables <- function(runs, reference, expected) {
 base <- checkTables(jaspResults, poolingReference,
                     c("_anovaTable", "_contrastTable", "_tableDescriptives", "_marginalMeansContainer_treatment"))
 
+# The finite-df D1 reference uses q*(m-1) > 4. A smaller pool retains its
+# joint statistic and numerator df, while the p-value explains the missing df.
+for (m in 2:3) {
+  small <- poolJaspResults(jaspResults[seq_len(m)], poolingReference)$anovaContainer_anovaTable$omnibus
+  joint <- which(small$Df == 2L)
+  stopifnot(length(joint) > 0L, all(is.finite(small[["F value"]][joint])),
+            all(is.na(small[["Pr(>F)"]][joint])), all(is.na(small$.miOmnibusDf2[joint])),
+            all(grepl("finite-df D1", attr(small, "poolingFailure")[joint, "Pr(>F)"])))
+}
+
 # Strip transport metadata before comparing ordinary cells and schema. Capture
 # is opt-in and must leave the visible source results identical.
 visible <- function(table) {

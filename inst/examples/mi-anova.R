@@ -80,10 +80,13 @@ expectedContrasts <- t(vapply(4:5, asRubinRow, numeric(7)))
 meanFields <- replace(colnames(expectedMeans), 1L, "lsmean")
 pooledMeans <- readCells(meanTable, meanFields)
 pooledContrasts <- readCells(contrastTable, colnames(expectedContrasts))
-stopifnot(isTRUE(all.equal(pooledMeans, unname(expectedMeans), tolerance = 1e-10)),
+treatments <- levels(study$treatment)
+contrastLabels <- paste(treatments[-1L], "-", treatments[1L])
+stopifnot(identical(vapply(meanTable$data, `[[`, "", "treatment"), treatments),
+          identical(vapply(contrastTable$data, `[[`, "", "Comparison"), contrastLabels),
+          isTRUE(all.equal(pooledMeans, unname(expectedMeans), tolerance = 1e-10)),
           isTRUE(all.equal(pooledContrasts, unname(expectedContrasts), tolerance = 1e-10)))
 colnames(pooledMeans) <- meanFields
 colnames(pooledContrasts) <- colnames(expectedContrasts)
-print(data.frame(treatment = levels(study$treatment), pooledMeans), digits = 5, row.names = FALSE)
-print(data.frame(contrast = paste(levels(study$treatment)[-1], "-", levels(study$treatment)[1]),
-                 pooledContrasts), digits = 5, row.names = FALSE)
+print(data.frame(treatment = treatments, pooledMeans), digits = 5, row.names = FALSE)
+print(data.frame(contrast = contrastLabels, pooledContrasts), digits = 5, row.names = FALSE)

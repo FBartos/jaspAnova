@@ -10,7 +10,9 @@
 
 .createContrastTableAnova <- function(myTitle, options, dfType = "integer") {
 
-  contrastTable <- .anovaMiTable(options, title = myTitle)
+  normalizationNote <- if (isTRUE(options$contrastEffectSize))
+    gettext("Cohen's d is based on contrast weights rescaled so that the absolute weights sum to 2; it is therefore not affected by the scale of the specified weights.")
+  contrastTable <- .anovaMiTable(options, title = myTitle, note = normalizationNote)
   contrastTable$mi(family = "contrasts", adjust = "none")
   contrastTable$addColumnInfo(name = "Comparison", type = "string", mi = mi("id"))
   contrastTable$addColumnInfo(name = ".miWeights", type = "string", mi = mi("id"), visible = FALSE)
@@ -46,8 +48,8 @@
 
   contrastTable$showSpecifiedColumnsOnly <- TRUE
 
-  if (isTRUE(options$contrastEffectSize))
-    contrastTable$addFootnote(gettext("Cohen's d is based on contrast weights rescaled so that the absolute weights sum to 2; it is therefore not affected by the scale of the specified weights."))
+  if (!is.null(normalizationNote))
+    contrastTable$addFootnote(normalizationNote)
 
   return(contrastTable)
 }

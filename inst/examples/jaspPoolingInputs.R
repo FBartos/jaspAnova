@@ -4,7 +4,7 @@ jaspPoolingReference <- function(result) {
   if (inherits(result, "jaspPoolingReference")) return(result)
   run <- tryCatch(.readJaspRunRows(.openJaspImputation(result), structureOnly = TRUE),
                   error = function(e) stop("Invalid pooling reference: ", conditionMessage(e), call. = FALSE))
-  structure(list(name = run$name, groups = run$groups), class = "jaspPoolingReference")
+  structure(list(name = run$name, groups = run$groups, fitIdentity = run$fitIdentity), class = "jaspPoolingReference")
 }
 
 # CI/development entry point. The runtime uses exactly the same declaration checks.
@@ -74,11 +74,18 @@ validateJaspPoolingDeclarations <- function(reference) {
       stop("Duplicate imputation IDs in the input list.", call. = FALSE)
     audit$id <- ids
   }
+  runLabel <- function(i) {
+    id <- audit$id[i]
+    paste0("Imputation ", i, if (length(id) && !is.na(id) && nzchar(id)) paste0(" (", id, ")"))
+  }
   assess <- function(i, f) {
     result <- tryCatch(f(), error = identity)
     if (!inherits(result, "error")) return(result)
-    if (on_failure == "error" || !inherits(result, "jaspImputationFailure"))
-      stop("Imputation ", i, ": ", conditionMessage(result), call. = FALSE)
+    if (!inherits(result, "jaspImputationFailure"))
+      stop(runLabel(i), ": ", conditionMessage(result), call. = FALSE)
+    if (on_failure == "error")
+      stop(errorCondition(paste0(runLabel(i), ": ", conditionMessage(result)), code = result$code,
+                          imputation = i, id = audit$id[i], class = "jaspImputationFailure", call = NULL))
     audit$code[i] <<- result$code
     audit$reason[i] <<- conditionMessage(result)
     NULL
@@ -88,6 +95,8 @@ validateJaspPoolingDeclarations <- function(reference) {
   # estimates. One malformed table cannot select the fits for healthy tables.
   candidates <- lapply(seq_along(results), function(i) assess(i, function() {
     run <- .openJaspImputation(results[[i]], target)
+    problem <- .jaspFitMismatch(target$fitIdentity, run$fitIdentity, fullSample = FALSE)
+    if (!is.null(problem)) .jaspImputationFailure("fit_identity", problem)
     .checkJaspRunStructure(target, run, structureOnly = TRUE)
     run
   }))
@@ -120,6 +129,21 @@ validateJaspPoolingDeclarations <- function(reference) {
     if (length(kept) >= 2L && identical(issues, tableIssues(kept))) break
   }
   audit$retained[kept] <- TRUE
+  # A smaller reference establishes the design but cannot select one of
+  # several conflicting complete-data samples or sets of fixed weights.
+  knownFits <- which(vapply(runs, function(run) !is.null(run$fitIdentity), FALSE))
+  if (length(knownFits)) {
+    anchor <- knownFits[1L]
+    for (k in setdiff(seq_along(runs), anchor)) {
+      problem <- .jaspFitMismatch(runs[[anchor]]$fitIdentity, runs[[k]]$fitIdentity, fullSample = TRUE)
+      if (!is.null(problem)) {
+        message <- paste0(runLabel(kept[k]), " compared with ", runLabel(kept[anchor]), ": ", problem,
+                          " Supply a full reference identifying the intended complete-data fit.")
+        stop(errorCondition(message, code = "fit_identity", imputation = kept[k], id = audit$id[kept[k]],
+                            class = "jaspImputationFailure", call = NULL))
+      }
+    }
+  }
   # An invalid reference table may have no model registry. The signatures
   # that are available must still agree, regardless of which run came first.
   for (id in names(target$groups)) {
@@ -151,6 +175,29 @@ validateJaspPoolingDeclarations <- function(reference) {
 # mismatches may be excluded. Declaration errors belong to the source table.
 .jaspImputationFailure <- function(code, ...) {
   stop(errorCondition(paste0(...), code = code, class = "jaspImputationFailure", call = NULL))
+}
+
+.jaspFitMismatch <- function(expected, observed, fullSample) {
+  if (is.null(expected)) return(NULL)
+  if (is.null(observed)) return("The fit identity is missing.")
+  if (!identical(expected$design, observed$design))
+    return("The response, model terms, factor coding, or weighting variable differs.")
+  if (!fullSample && expected$n < observed$n) return(NULL)
+  if (!identical(expected$n, observed$n) || !identical(expected$sample, observed$sample))
+    return("The ordered analysis sample differs.")
+  if (!identical(expected$weights, observed$weights)) return("The fixed analysis weights differ.")
+  NULL
+}
+
+.jaspReadFitIdentity <- function(raw) {
+  fit <- jsonlite::parse_json(.decodeJaspMetadataText(raw))
+  hashes <- c("design", "sample", "weights")
+  if (!is.list(fit) || anyDuplicated(names(fit)) || !setequal(names(fit), c("n", hashes)) ||
+      !is.integer(fit$n) || length(fit$n) != 1L || is.na(fit$n) || fit$n < 1L ||
+      !all(vapply(fit[hashes], function(x) is.character(x) && length(x) == 1L &&
+        !is.na(x) && grepl("^[0-9a-f]{64}$", x), FALSE)))
+    stop("Invalid ANOVA fit identity.")
+  fit[c("n", hashes)]
 }
 
 .checkJaspRunStructure <- function(expected, observed, structureOnly) {
@@ -316,7 +363,11 @@ validateJaspPoolingDeclarations <- function(reference) {
         name <- if (is.list(field)) field[["name"]]
         if (is.character(name) && length(name) == 1L) name else NA_character_
       }, "")
-      # Preserve a readable registry even if another column's declaration fails.
+      # Preserve fit identity and the registry even if the table's pooling
+      # declaration fails.
+      fitIdentity <- if (!".miFitIdentity" %in% fields) row[[".miFitIdentity"]]
+      if (!is.null(fitIdentity))
+        group$fitIdentity <- .jaspReadFitIdentity(fitIdentity)
       models <- if (!".miModels" %in% fields) row[[".miModels"]]
       if (!is.null(models))
         group$models <- lapply(jsonlite::parse_json(.decodeJaspMetadataText(models)), .jaspPoolingNames, label = "model coefficient names")
@@ -340,6 +391,9 @@ validateJaspPoolingDeclarations <- function(reference) {
   }
   if (!length(groups))
     .jaspImputationFailure("missing_outputs", "No annotated tables with pooling metadata were found.")
+  fitIdentities <- Filter(Negate(is.null), lapply(groups, `[[`, "fitIdentity"))
+  if (length(unique(fitIdentities)) > 1L)
+    .jaspImputationFailure("fit_identity", "Tables in the same run identify different ANOVA fits.")
   # A failed collection invalidates its participating children. An unrelated
   # plot (or other omitted output) has no bearing on the retained fit.
   for (node in c(list(root), nodes)) {
@@ -348,7 +402,8 @@ validateJaspPoolingDeclarations <- function(reference) {
     ownsTable <- any(vapply(children, function(child) isTRUE(child$name %in% names(groups)), FALSE))
     if (ownsTable) .jaspImputationFailure("analysis", node$name, ": ", node$error$errorMessage[1L])
   }
-  list(name = name, analysis = result, tables = stats::setNames(tables, tableIds), groups = groups)
+  list(name = name, analysis = result, tables = stats::setNames(tables, tableIds), groups = groups,
+       fitIdentity = if (length(fitIdentities)) fitIdentities[[1L]])
 }
 
 .readJaspRunRows <- function(run, issues = NULL, structureOnly = FALSE) {
@@ -394,7 +449,7 @@ validateJaspPoolingDeclarations <- function(reference) {
     rule <- .jaspPoolingString(recipe$rule, "pooling rule")
     if (rule %in% c("jointZero", "likelihoodD2") || is.null(.jaspPoolingRules[[rule]]))
       stop("Unsupported pooling rule ", rule, " on table ", tableId, ".")
-    common <- c("id", "rule", "keys", "identity", "carry", "inputs", "columns", "where", "expectedKeys", "display")
+    common <- c("id", "rule", "keys", "identity", "carry", "inputs", "columns", "where", "expectedKeys", "display", "definition")
     unknown <- setdiff(names(recipe), c(common, .jaspRecipeOptions[[rule]]))
     if (length(unknown)) stop("Unknown field ", unknown[1L], " in the ", rule, " declaration on ", tableId, ".")
     id <- .jaspPoolingString(recipe$id, "output ID")
@@ -551,6 +606,8 @@ validateJaspPoolingDeclarations <- function(reference) {
   declaration <- list(table = table$name, rule = rule, keys = keys, display = recipe[["display"]],
                       identity = identity, inputs = bindingOrder(inputs), carry = bindingOrder(carry),
                       columns = bindingOrder(columns), where = where)
+  if (!is.null(recipe$definition))
+    declaration$definition <- .jaspPoolingString(recipe$definition, "tested restriction definition")
   if (rule == "previousDifference") {
     dep <- recipe$source
     if (!is.list(dep) || !setequal(names(dep), c("output", "column", "first")) || anyDuplicated(names(dep)) ||

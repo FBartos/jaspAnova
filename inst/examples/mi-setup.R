@@ -5,11 +5,18 @@ if (.Platform$OS.type == "windows" && !l10n_info()[["UTF-8"]])
 if (!identical(Sys.getenv("JASP_MI_USE_INSTALLED"), "true")) {
   if (!identical(Sys.getenv("RENV_PROJECT"), normalizePath(".", winslash = "/")))
     source("renv/activate.R")
-  local({
+  (function() {
+    # Use the lockfile's GitHub SHAs even when a module lists an unpinned Remote.
+    previous <- options(renv.config.install.remotes = FALSE)
+    on.exit(options(previous))
     imports <- read.dcf("DESCRIPTION", fields = "Imports")[1]
-    packages <- c(trimws(strsplit(imports, ",")[[1]]), "jaspTools", "jaspSyntax", "mice", "mitml")
+    packages <- sub("[[:space:]]*\\(.*$", "", trimws(strsplit(imports, ",")[[1L]]))
+    packages <- c(packages, "jaspTools", "jaspSyntax", "mice", "mitml")
     renv::restore(packages = packages, prompt = FALSE)
-  })
+  })()
+} else if (package_version(read.dcf(file.path(find.package("restriktor"), "DESCRIPTION"), fields = "Version")[1L]) == "0.3-500") {
+  warning("restriktor 0.3-500 fails in the native order-restriction comparison. Use the branch lockfile (0.6-50) to exercise all tables.",
+          call. = FALSE)
 }
 
 # Initialize jaspTools resources once. renv already installed its R dependencies.

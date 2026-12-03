@@ -19,10 +19,11 @@ test_that("Classical order restrictions and descriptives pool in the native tabl
   dataset <- subset(dataset, Group != "Control" & !is.na(Age))
   second <- dataset
   second$Age[1L] <- second$Age[1L] + 0.2
-  run <- function(data, capture, bootstrap) {
+  run <- function(data, capture, bootstrap, restrictions = options$restrictedModels) {
     settings <- options
     settings$miPooling <- capture
     settings$restrictedBootstrap <- bootstrap
+    settings$restrictedModels <- restrictions
     set.seed(1)
     analysis <- jaspTools::runAnalysis("Anova", data, settings, view = FALSE, quiet = TRUE)
     expect_identical(analysis$status, "complete")
@@ -109,4 +110,29 @@ test_that("Classical order restrictions and descriptives pool in the native tabl
     unavailable("coef", if (bootstrap) c("se", "lower", "upper") else c("se", "t", "p"))
     unavailable("marginal", if (bootstrap) c("SE", "lower.CL", "upper.CL") else "SE")
   }
+
+  forward <- options$restrictedModels
+  forward[[1L]]$summary <- FALSE
+  reverse <- forward
+  reverse[[1L]]$syntax <- "GroupActive > GroupPassive\nGroupPassive > GroupNo"
+  runs <- list(run(dataset, capture = TRUE, bootstrap = FALSE, restrictions = forward),
+               run(second, capture = TRUE, bootstrap = FALSE, restrictions = reverse))
+  captured <- lapply(runs, tables)
+  affected <- ids[c("comparison", "relative", "coefComparison", "marginal", "iht")]
+  for (analysis in captured) {
+    expect_false(ids[["restriction"]] %in% names(analysis))
+    expect_true(all(affected %in% names(analysis)))
+    expect_true(all(vapply(analysis[affected], function(tab) length(tab$data) > 0L, FALSE)))
+  }
+  modelLabels <- function(analysis)
+    vapply(analysis[[ids[["comparison"]]]]$data, `[[`, "", "modelNames")
+  expect_identical(modelLabels(captured[[1L]]), modelLabels(captured[[2L]]))
+  reference <- pooling$jaspPoolingReference(runs[[1L]])
+  pooled <- pooling$poolJaspResults(runs, reference)
+  report <- tables(pooling$poolJaspAnalysis(runs, reference))
+  expect_false(any(affected %in% names(pooled)))
+  expect_true(all(affected %in% names(attr(pooled, "tableErrors"))))
+  for (id in affected) expect_true(nzchar(report[[id]]$error$errorMessage))
+  expect_equal(values("descriptive", "Mean"), rowMeans(raw("descriptive", "Mean")))
+  expect_null(report[[ids[["descriptive"]]]]$error)
 })
