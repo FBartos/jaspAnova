@@ -2,7 +2,7 @@
 
 This prototype runs the ordinary between-subjects **ANOVA** analysis once per completed dataset. Enable **Multiple-imputation pooling data** in the form, or set `miPooling = TRUE` in `Anova()`. The results contain the native tables plus hidden, unrounded pooling inputs. Reuse the same analysis form, factor coding, observation order, hypotheses and fixed weights for every imputation.
 
-From the module root, run `Rscript inst/examples/mi-anova.R` for a worked example with an unbalanced factorial design and an imputed outcome. It checks the displayed marginal means and planned contrasts against independently fitted linear models and `mice::pool.scalar()`. The example restores the dependencies in `renv.lock` and installs the checkout in a temporary library. A provisioned developer runtime can set `JASP_MI_USE_INSTALLED=true` to use its existing libraries.
+From the module root, run `Rscript inst/examples/mi-anova.R` for a worked example with an unbalanced factorial design and an imputed outcome. It checks the displayed marginal means and planned contrasts against independently fitted linear models and `mice::pool.scalar()`. The example restores the native `renv.lock` together with the [example-only dependency pins](../inst/examples/mi-dependencies.json) and installs the checkout in a temporary library. The native module keeps its upstream lockfile. A provisioned developer runtime can set `JASP_MI_USE_INSTALLED=true` to use its existing libraries.
 
 ```r
 source("inst/examples/poolJaspResults.R")
@@ -43,7 +43,7 @@ When a factor is imputed, changing cell counts can change the restriction implic
 
 D2 uses the untruncated statistic from mitml. With large variation between imputations the resulting F can be negative and its reported p-value is 1. Standard Tukey and Scheffé corrections use the reference formulas with pooled t statistics and row-specific df. These are approximations to simultaneous inference.
 
-The source of the copied setup is [jaspRegression at 86c5cf7](https://github.com/FBartos/jaspRegression/tree/86c5cf76d636772ef6f5fbe6d0eb4fd2bc198765). The general capture mock is in [jaspBasePoolingMock.R](../R/jaspBasePoolingMock.R). The two ANOVA adapters translate [ordinary column roles](../R/miAnovaTables.R) and [term hypotheses](../R/miAnovaOmnibus.R) into saved declarations.
+The source of the copied setup is [jaspRegression at 86c5cf7](https://github.com/FBartos/jaspRegression/tree/86c5cf76d636772ef6f5fbe6d0eb4fd2bc198765). The general capture mock is in [jaspBasePoolingMock.R](../R/jaspBasePoolingMock.R). It keeps the common regression rule implementations together for the future jaspBase port. Classical ANOVA calls its own table factory. The two ANOVA adapters translate [ordinary column roles](../R/miAnovaTables.R) and [term hypotheses](../R/miAnovaOmnibus.R) into saved declarations.
 
 Start a table with `.anovaMiTable(options, ...)`. Put `mi("id")` on a stable row label, and declare the estimate, SE and df on the columns that supply them. For a second estimate in the same row, use a distinct `family` on its columns. Give each p or interval column its own `adjust` and the conditioning key in `by` when needed. Capture hidden columns only for inputs the ordinary calculation already has. For order-defined matrix rows, `table$mi(rowOrder = TRUE)` supplies a hidden row number. Explicitly mark an unsupported output with `mi("unavailable", reason = ...)`. Every populated output should appear in both a reference preflight and the rendered report, including when a particular procedure is unavailable.
 

@@ -55,18 +55,6 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
   parent
 }
 
-# The extra parent argument opts a table into this API. Other module tables
-# still use the unmodified jaspBase constructor and its original defaults.
-createJaspTable <- function(..., parent = NULL, perFitFootnotes = FALSE) {
-  if (is.null(parent)) return(jaspBase::createJaspTable(...))
-  models <- attr(parent, "miModels", exact = TRUE)
-  option <- attr(parent, "miCaptureOption", exact = TRUE)
-  table <- .miTable$new(..., models = models, perFitFootnotes = perFitFootnotes,
-                        capture = isTRUE(attr(parent, "miCaptureEnabled", exact = TRUE)))
-  if (!is.null(option)) table$dependOn(option)
-  table
-}
-
 # Store the descriptor once in a native hidden column. A replacement starts a
 # new capture, and a later row binding failure can update the existing marker.
 .miTable <- R6::R6Class("miTable", inherit = jaspBase:::jaspTableR, cloneable = FALSE,

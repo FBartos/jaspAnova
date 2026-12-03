@@ -26,9 +26,11 @@ checkTables <- function(runs, reference, expected) {
   stopifnot(isTRUE(validateJaspPoolingDeclarations(reference)))
   numeric <- poolJaspResults(runs, reference = reference)
   report <- tablesIn(poolJaspAnalysis(runs, reference = reference)$results)
+  unavailable <- Filter(function(tab) !is.null(tab$error), report[names(source)])
+  if (length(unavailable))
+    stop(paste(vapply(unavailable, function(tab) paste(tab$name, tab$error$errorMessage), ""), collapse = "\n"))
   stopifnot(is.null(attr(numeric, "tableErrors")), setequal(names(numeric), names(source)),
             all(names(source) %in% names(report)),
-            all(vapply(report[names(source)], function(tab) is.null(tab$error), FALSE)),
             identical(lengths(lapply(report[names(source)], `[[`, "data")), lengths(lapply(source, `[[`, "data"))))
   list(numeric = numeric, report = report)
 }
@@ -109,7 +111,7 @@ comparisons <- function(dat, type = "type3", adjustment = "bonferroni", bootstra
       postHocTerms = if (bootstrap) ~ treatment else ~ treatment + treatment:setting,
       postHocConditionalTable = !bootstrap,
       postHocTypeDunn = TRUE, postHocTypeGames = TRUE, postHocTypeDunnet = TRUE,
-      postHocTypeStandardEffectSize = TRUE, postHocCi = TRUE, postHocLetterTable = TRUE,
+      postHocTypeStandardEffectSize = TRUE, postHocCi = TRUE, postHocLetterTable = TRUE, postHocSignificanceFlag = TRUE,
       postHocTypeStandardBootstrap = bootstrap, postHocTypeStandardBootstrapSamples = 100L,
       postHocCorrectionBonferroni = TRUE, postHocCorrectionHolm = TRUE,
       postHocCorrectionSidak = TRUE, postHocCorrectionFdr = TRUE, postHocCorrectionScheffe = TRUE,
@@ -131,6 +133,17 @@ comparisonTables <- checked(comparisons, completed[1:3],
     "_postHocDunnettContainer_treatment", "_dunnContainer_treatment"))
 
 standard <- comparisonTables$report[["anovaContainer_postHocContainer_postHocStandardContainer_treatment1"]]
+for (row in standard$data) {
+  for (column in c("bonferroni", "holm", "BH", "sidak", "tukey", "scheffe")) {
+    markers <- unlist(row$.footnotes[[column]], use.names = FALSE)
+    stars <- sum(row[[column]] < c(.05, .01, .001))
+    expected <- if (stars) strrep("*", stars) else character()
+    stopifnot(identical(grep("^\\*+$", markers, value = TRUE), expected))
+  }
+}
+notes <- vapply(standard$footnotes, `[[`, "", "text")
+stopifnot(any(grepl("Confidence intervals use tukey", notes, fixed = TRUE)),
+          any(grepl("intervals use bonferroni", notes, fixed = TRUE)))
 statistics <- readCells(standard, c("t.ratio", "df"))
 t <- statistics[, 1L]
 df <- statistics[, 2L]

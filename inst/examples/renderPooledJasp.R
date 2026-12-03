@@ -27,7 +27,7 @@
   display <- job$declaration$display
   if (!is.list(display) || anyDuplicated(names(display)) ||
       !all(c("labels", "cells") %in% names(display)) ||
-      !all(names(display) %in% c("labels", "cells", "related", "confLevel", "note")))
+      !all(names(display) %in% c("labels", "cells", "related", "confLevel", "note", "stars")))
     stop("Expected a native display recipe for ", id, ".", call. = FALSE)
   if (!is.null(display$note))
     .jaspPoolingString(display$note, "display note")
@@ -156,7 +156,7 @@
       occupied[target, names(cells)] <- TRUE
       targets[[i]]$cells <- cells
     }
-    bindings[[id]] <- list(targets = targets, labels = labels[[id]], note = display$note)
+    bindings[[id]] <- list(targets = targets, labels = labels[[id]], note = display$note, stars = isTRUE(display$stars))
   }
   list(bindings = bindings, labels = allLabels)
 }
@@ -164,6 +164,12 @@
 .renderJaspPoolingTable <- function(sources, outputs, pooled, diagnostics = FALSE) {
   table <- sources[[1L]]
   jobs <- lapply(outputs, `[[`, 1L)
+  for (job in jobs) {
+    if (job$rule != "anovaRankD2") next
+    statistic <- job$declaration$inputs[["statistic"]]
+    index <- match(statistic, vapply(table$schema$fields, `[[`, "", "name"))
+    table$schema$fields[[index]]$title <- gettext("F (D2)")
+  }
   if (any(vapply(jobs, function(job) identical(job$rule, "combinedDesign"), FALSE)))
     table$title <- gettext("Collinearity diagnostics of the combined design")
   layout <- .jaspDisplayBindings(table, jobs)
@@ -240,6 +246,7 @@
   footnotes <- as.list(table$footnotes)
   failures <- notes <- methods <- character()
   for (id in names(jobs)) {
+    job <- jobs[[id]]
     values <- pooled[[id]]
     binding <- bindings[[id]]
     if (nrow(values) != length(binding$targets[[1L]]$rows))
@@ -279,7 +286,7 @@
             value <- if (mixed) list(type = "string", value = "NA") else "NA"
           } else {
             if (!nzchar(rowMethods[i]))
-              rowMethods[i] <- .jaspPoolingMethod(jobs[[id]], values, i)
+              rowMethods[i] <- .jaspPoolingMethod(job, values, i)
             marker <- .jaspPoolingLegend[[rowMethods[i]]]$symbol
             value <- .jaspNativeInfinity(result[[i]])
             if (mixed) {
@@ -291,6 +298,14 @@
           rows[[row]][column] <- list(value)
           existing <- rows[[row]][[".footnotes"]][[column]]
           rows[[row]][[".footnotes"]][[column]] <- c(as.list(existing), list(marker))
+          if (binding$stars && identical(unname(job$columns[[statistic]]), "p") && is.finite(result[[i]])) {
+            stars <- sum(result[[i]] < c(.05, .01, .001))
+            if (stars) {
+              marks <- rows[[row]][[".footnotes"]][[column]]
+              rows[[row]][[".footnotes"]][[column]] <- c(marks, list(strrep("*", stars)))
+              notes <- union(notes, "* p < .05, ** p < .01, *** p < .001 (pooled p-values).")
+            }
+          }
         }
       }
     }

@@ -9,10 +9,14 @@ if (!identical(Sys.getenv("JASP_MI_USE_INSTALLED"), "true")) {
     # Use the lockfile's GitHub SHAs even when a module lists an unpinned Remote.
     previous <- options(renv.config.install.remotes = FALSE)
     on.exit(options(previous))
+    lock <- renv::lockfile_read("renv.lock")
+    overlay <- renv::lockfile_read("inst/examples/mi-dependencies.json")
+    lock$Packages[names(overlay$Packages)] <- overlay$Packages
     imports <- read.dcf("DESCRIPTION", fields = "Imports")[1]
     packages <- sub("[[:space:]]*\\(.*$", "", trimws(strsplit(imports, ",")[[1L]]))
-    packages <- c(packages, "jaspTools", "jaspSyntax", "mice", "mitml")
-    renv::restore(packages = packages, prompt = FALSE)
+    # Restore the overlay pins explicitly, including their transitive dependencies.
+    packages <- unique(c(packages, names(overlay$Packages), "testthat"))
+    renv::restore(lockfile = lock, packages = packages, prompt = FALSE)
   })()
 } else if (package_version(read.dcf(file.path(find.package("restriktor"), "DESCRIPTION"), fields = "Version")[1L]) == "0.3-500") {
   warning("restriktor 0.3-500 fails in the native order-restriction comparison. Use the branch lockfile (0.6-50) to exercise all tables.",

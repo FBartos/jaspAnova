@@ -110,7 +110,7 @@
                                         scheffeRank = NULL) {
 
   preTitle <- if (!makeBootstrapTable) gettext("Post Hoc Comparisons - ") else gettext("Bootstrapped Post Hoc Comparisons - ")
-  postHocTable <- .anovaMiTable(options, title = paste0(preTitle, myTitle))
+  postHocTable <- .anovaMiTable(options, title = paste0(preTitle, myTitle), stars = options$postHocSignificanceFlag)
   postHocTable$mi(family = "standardPostHoc", adjust = "none")
   bootstrapEstimate <- mi("unavailable", reason = gettext("Pooling the bootstrap median, SE, bias, and BCa limits requires a method that combines imputation and bootstrap draws."))
 

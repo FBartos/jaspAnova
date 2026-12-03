@@ -1812,8 +1812,10 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   kruskalTable$showSpecifiedColumnsOnly <- TRUE
   ignoredNote <- .anovaKruskalIgnoredNote(options)
-  if (!is.null(ignoredNote))
+  if (!is.null(ignoredNote)) {
     kruskalTable$addFootnote(ignoredNote)
+    kruskalTable$mi(note = ignoredNote)
+  }
 
   if (!ready || anovaContainer$getError())
     return()
