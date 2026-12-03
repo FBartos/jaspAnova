@@ -21,3 +21,12 @@ test_that("a missing group SE preserves the defined pooled mean", {
   expect_identical(result$se, NA_real_)
   expect_named(result$failedStatistics, "se")
 })
+
+test_that("D1 preserves F if the adjusted complete-data denominator lacks a second moment", {
+  rows <- lapply(1:5, function(i) list(termIds = c("a", "b"), estimates = c(1 + i/5, 2 - i/5), covariance = diag(2)))
+  test <- .miAnovaConsumer$.poolJaspJoint(rows, 5, NULL, "term", preserveStatistic = TRUE)
+  expect_true(is.finite(test$F))
+  expect_identical(test$df1, 2L)
+  expect_true(is.na(test$df2) && is.na(test$p))
+  expect_match(test$failedStatistics[["p"]], "second moment")
+})

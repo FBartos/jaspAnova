@@ -1,0 +1,46 @@
+name: Multiple-imputation tests
+
+'on':
+  push:
+    branches: [master]
+    paths:
+      - '.github/scripts/check-mi-tests.R'
+      - '.github/workflows/mi-tests.yml'
+      - 'R/**'
+      - 'tests/**'
+      - 'inst/examples/**'
+      - 'inst/qml/**'
+      - 'inst/*.qml'
+      - 'DESCRIPTION'
+      - 'NAMESPACE'
+      - 'renv.lock'
+      - 'renv/activate.R'
+  pull_request:
+    paths:
+      - '.github/scripts/check-mi-tests.R'
+      - '.github/workflows/mi-tests.yml'
+      - 'R/**'
+      - 'tests/**'
+      - 'inst/examples/**'
+      - 'inst/qml/**'
+      - 'inst/*.qml'
+      - 'DESCRIPTION'
+      - 'NAMESPACE'
+      - 'renv.lock'
+      - 'renv/activate.R'
+
+permissions:
+  contents: read
+
+jobs:
+  mi-tests:
+    runs-on: windows-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+      - name: Restore MI dependencies and run native pooling tests
+        run: Rscript .github/scripts/check-mi-tests.R

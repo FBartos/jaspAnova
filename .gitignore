@@ -53,5 +53,6 @@ state
 Rproj.user
 .Rproj.user
 /.Rprofile
-/renv
+/renv/*
+!/renv/activate.R
 _processedLockFile.lock

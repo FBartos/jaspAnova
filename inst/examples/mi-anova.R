@@ -13,7 +13,11 @@ study$setting <- factor(study$setting, levels = unique(cells$setting))
 study$score <- 14 + as.integer(study$treatment) + 2 * (study$setting == "Home") +
   2 * (study$treatment == "Long" & study$setting == "Home") + rnorm(nrow(study), sd = 4)
 study$score[seq.int(2L, nrow(study), by = 4L)] <- NA_real_
-imp <- mice::mice(study, m = 5, maxit = 5, seed = 92, printFlag = FALSE)
+study$caseId <- seq_len(nrow(study))
+predictors <- mice::make.predictorMatrix(study)
+predictors["caseId", ] <- 0L
+predictors[, "caseId"] <- 0L
+imp <- mice::mice(study, m = 5, maxit = 5, predictorMatrix = predictors, seed = 92, printFlag = FALSE)
 completed <- mice::complete(imp, "all")
 
 analyse <- function(dat, capture = TRUE, ...) {
@@ -25,7 +29,8 @@ analyse <- function(dat, capture = TRUE, ...) {
       descriptives = TRUE, miPooling = capture, ...),
     view = FALSE, quiet = TRUE
   )
-  list(name = "Anova", status = result$status, results = result$results)
+  run <- list(name = "Anova", status = result$status, results = result$results)
+  if (capture) jaspPoolingCases(run, dat$caseId) else run
 }
 
 # Make the intended table structure once. The placeholders allow a fit with the

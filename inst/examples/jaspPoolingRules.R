@@ -168,12 +168,18 @@
   u <- array(unlist(lapply(rows, `[[`, "covariance"), use.names = FALSE), dim = c(k, k, length(rows)))
   # The finite-df moment approximation uses 1/(t-2) and 1/(t-4).
   # Its domain can fail even though the underlying Wald statistic exists.
-  small <- preserveStatistic && k * (length(rows) - 1L) <= 4L
+  t <- k * (length(rows) - 1L)
+  small <- preserveStatistic && t <= 4L
   d1 <- .poolJaspD1(q, u, if (small) NULL else completeDf, requireDf = !preserveStatistic)
-  if (preserveStatistic && (small || !is.finite(d1$v) || d1$v <= 0)) {
+  # Reiter (2007), equations 19-21: at the expansion point the inverse
+  # chi-square denominator must also have a finite second moment.
+  lowDf <- preserveStatistic && !small &&
+    completeDf * ((completeDf + 1) / (completeDf + 3)) / (1 + d1$r * t / (t - 2)) <= 4
+  if (preserveStatistic && (small || lowDf || !is.finite(d1$v) || d1$v <= 4)) {
     reason <- if (small)
       "The finite-df D1 approximation requires q * (m - 1) > 4, where q is the number of restrictions and m the retained imputation count."
-    else "The finite-df D1 approximation did not produce a positive finite denominator df."
+    else if (lowDf) "The adjusted complete-data df is too small for the second moment required by finite-df D1."
+    else "The finite-df D1 approximation did not produce a finite denominator df greater than four."
     return(list(F = d1$F, df1 = k, df2 = NA_real_, p = NA_real_, method = "D1",
                 diagnostics = list(restrictions = k, jointRiv = d1$r, denominatorDf = NA_real_),
                 failedStatistics = c(df2 = reason, p = reason, vs = reason)))

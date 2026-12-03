@@ -1,10 +1,48 @@
+# Attach the persistent case IDs in the exact order supplied to the analysis.
+jaspPoolingCases <- function(result, caseIds) {
+  run <- tryCatch(.openJaspImputation(result), jaspImputationFailure = function(e) {
+    if (identical(e$code, "analysis")) e else stop(e)
+  })
+  if (inherits(run, "jaspImputationFailure")) return(result)
+  if (is.null(run$fitIdentity)) stop("Capture a completed ANOVA fit before attaching case IDs.", call. = FALSE)
+  if (is.factor(caseIds)) caseIds <- as.character(caseIds)
+  if (!is.null(dim(caseIds)) ||
+      !(is.character(caseIds) || is.numeric(caseIds)) || anyNA(caseIds) ||
+      (is.character(caseIds) && any(!nzchar(trimws(caseIds)))) ||
+      (is.numeric(caseIds) && any(!is.finite(caseIds))))
+    stop("Supply unique, nonmissing persistent case IDs as character or numeric values.", call. = FALSE)
+  ids <- if (is.character(caseIds)) enc2utf8(caseIds) else as.double(caseIds)
+  if (anyDuplicated(ids))
+    stop("Persistent case IDs must be unique.", call. = FALSE)
+  if (length(ids) != run$fitIdentity$n)
+    stop("Supply one persistent case ID for every fitted observation, in analysis order.", call. = FALSE)
+  roster <- list(n = length(ids), fingerprint = digest::digest(unname(ids), algo = "sha256", serializeVersion = 2L))
+  if (!is.null(run$caseRoster) && !identical(run$caseRoster, roster))
+    stop("This completed result already has a different persistent case roster.", call. = FALSE)
+  result <- run$analysis
+  result[[".miCaseRoster"]] <- roster
+  result
+}
+
 # Capture the intended analysis once. The reference carries no fitted results.
-jaspPoolingReference <- function(result) {
+jaspPoolingReference <- function(result, fullRoster = TRUE) {
   if (missing(result) || is.null(result)) stop("Supply the intended full-structure reference.", call. = FALSE)
-  if (inherits(result, "jaspPoolingReference")) return(result)
+  if (!is.logical(fullRoster) || length(fullRoster) != 1L || is.na(fullRoster))
+    stop("fullRoster must be TRUE or FALSE.", call. = FALSE)
+  if (inherits(result, "jaspPoolingReference")) {
+    .jaspRequireAnovaFitIdentity(result$name, names(result$groups), result$fitIdentity)
+    if (!fullRoster) {
+      result$caseRoster <- NULL
+    } else if (!is.null(result$caseRoster)) {
+      result$caseRoster <- .jaspReadCaseRoster(result$caseRoster, result$fitIdentity)
+    }
+    return(result)
+  }
   run <- tryCatch(.readJaspRunRows(.openJaspImputation(result), structureOnly = TRUE),
                   error = function(e) stop("Invalid pooling reference: ", conditionMessage(e), call. = FALSE))
-  structure(list(name = run$name, groups = run$groups, fitIdentity = run$fitIdentity), class = "jaspPoolingReference")
+  structure(list(name = run$name, groups = run$groups, fitIdentity = run$fitIdentity,
+                 caseRoster = if (fullRoster) run$caseRoster),
+            class = "jaspPoolingReference")
 }
 
 # CI/development entry point. The runtime uses exactly the same declaration checks.
@@ -95,6 +133,8 @@ validateJaspPoolingDeclarations <- function(reference) {
   # estimates. One malformed table cannot select the fits for healthy tables.
   candidates <- lapply(seq_along(results), function(i) assess(i, function() {
     run <- .openJaspImputation(results[[i]], target)
+    problem <- .jaspCaseMismatch(target$caseRoster, run$caseRoster)
+    if (!is.null(problem)) .jaspImputationFailure("case_ids", problem)
     problem <- .jaspFitMismatch(target$fitIdentity, run$fitIdentity, fullSample = FALSE)
     if (!is.null(problem)) .jaspImputationFailure("fit_identity", problem)
     .checkJaspRunStructure(target, run, structureOnly = TRUE)
@@ -122,6 +162,14 @@ validateJaspPoolingDeclarations <- function(reference) {
       run
     }))
     ok <- !vapply(runs, is.null, FALSE)
+    certified <- vapply(runs, function(run) !is.null(run$caseRoster), FALSE)
+    if (any(certified)) {
+      missingCases <- which(ok & !certified)
+      for (k in missingCases)
+        runs[k] <- list(assess(kept[k], function()
+          .jaspImputationFailure("case_ids", "Persistent case IDs are required for every retained run when supplied.")))
+      ok[missingCases] <- FALSE
+    }
     if (all(ok)) break
     kept <- kept[ok]
     runs <- runs[ok]
@@ -129,21 +177,25 @@ validateJaspPoolingDeclarations <- function(reference) {
     if (length(kept) >= 2L && identical(issues, tableIssues(kept))) break
   }
   audit$retained[kept] <- TRUE
-  # A smaller reference establishes the design but cannot select one of
-  # several conflicting complete-data samples or sets of fixed weights.
-  knownFits <- which(vapply(runs, function(run) !is.null(run$fitIdentity), FALSE))
-  if (length(knownFits)) {
-    anchor <- knownFits[1L]
+  # A smaller reference cannot choose between conflicting complete-data
+  # sample, weight or case roster identities.
+  checkCompleteIdentity <- function(field, mismatch, code, referenceHint) {
+    known <- which(vapply(runs, function(run) !is.null(run[[field]]), FALSE))
+    if (!length(known)) return()
+    anchor <- known[1L]
     for (k in setdiff(seq_along(runs), anchor)) {
-      problem <- .jaspFitMismatch(runs[[anchor]]$fitIdentity, runs[[k]]$fitIdentity, fullSample = TRUE)
+      problem <- mismatch(runs[[anchor]][[field]], runs[[k]][[field]])
       if (!is.null(problem)) {
-        message <- paste0(runLabel(kept[k]), " compared with ", runLabel(kept[anchor]), ": ", problem,
-                          " Supply a full reference identifying the intended complete-data fit.")
-        stop(errorCondition(message, code = "fit_identity", imputation = kept[k], id = audit$id[kept[k]],
+        message <- paste0(runLabel(kept[k]), " compared with ", runLabel(kept[anchor]), ": ", problem, " ", referenceHint)
+        stop(errorCondition(message, code = code, imputation = kept[k], id = audit$id[kept[k]],
                             class = "jaspImputationFailure", call = NULL))
       }
     }
   }
+  checkCompleteIdentity("caseRoster", .jaspCaseMismatch, "case_ids",
+                        "Supply a full reference with the intended persistent case IDs.")
+  checkCompleteIdentity("fitIdentity", .jaspFitMismatch, "fit_identity",
+                        "Supply a full reference identifying the intended complete-data fit.")
   # An invalid reference table may have no model registry. The signatures
   # that are available must still agree, regardless of which run came first.
   for (id in names(target$groups)) {
@@ -177,7 +229,7 @@ validateJaspPoolingDeclarations <- function(reference) {
   stop(errorCondition(paste0(...), code = code, class = "jaspImputationFailure", call = NULL))
 }
 
-.jaspFitMismatch <- function(expected, observed, fullSample) {
+.jaspFitMismatch <- function(expected, observed, fullSample = TRUE) {
   if (is.null(expected)) return(NULL)
   if (is.null(observed)) return("The fit identity is missing.")
   if (!identical(expected$design, observed$design))
@@ -189,13 +241,35 @@ validateJaspPoolingDeclarations <- function(reference) {
   NULL
 }
 
+.jaspCaseMismatch <- function(expected, observed) {
+  if (is.null(expected)) return(NULL)
+  if (is.null(observed)) return("Persistent case IDs are missing. Attach them with jaspPoolingCases().")
+  if (!identical(expected, observed)) return("The persistent case IDs or their order differ.")
+  NULL
+}
+
+.jaspReadCaseRoster <- function(value, fitIdentity) {
+  if (is.null(value)) return(NULL)
+  if (is.null(fitIdentity) || !is.list(value) || anyDuplicated(names(value)) ||
+      !setequal(names(value), c("n", "fingerprint")) || !is.numeric(value$n) || length(value$n) != 1L ||
+      !isTRUE(value$n == fitIdentity$n) || !.jaspIsSha256(value$fingerprint))
+    .jaspImputationFailure("case_ids", "Invalid persistent case roster metadata. Attach the fitted case IDs with jaspPoolingCases().")
+  list(n = as.integer(value$n), fingerprint = value$fingerprint)
+}
+
+.jaspIsSha256 <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && grepl("^[0-9a-f]{64}$", x)
+
+.jaspRequireAnovaFitIdentity <- function(name, tableIds, fitIdentity) {
+  if (is.null(fitIdentity) && (identical(name, "Anova") || any(startsWith(as.character(tableIds), "anovaContainer_"))))
+    .jaspImputationFailure("fit_identity", "ANOVA fit identity is missing or unreadable. Recapture the results with the current ANOVA prototype.")
+}
+
 .jaspReadFitIdentity <- function(raw) {
   fit <- jsonlite::parse_json(.decodeJaspMetadataText(raw))
   hashes <- c("design", "sample", "weights")
   if (!is.list(fit) || anyDuplicated(names(fit)) || !setequal(names(fit), c("n", hashes)) ||
       !is.integer(fit$n) || length(fit$n) != 1L || is.na(fit$n) || fit$n < 1L ||
-      !all(vapply(fit[hashes], function(x) is.character(x) && length(x) == 1L &&
-        !is.na(x) && grepl("^[0-9a-f]{64}$", x), FALSE)))
+      !all(vapply(fit[hashes], .jaspIsSha256, FALSE)))
     stop("Invalid ANOVA fit identity.")
   fit[c("n", hashes)]
 }
@@ -325,6 +399,7 @@ validateJaspPoolingDeclarations <- function(reference) {
   }
 
   root <- result[["results"]]
+  anova <- root[["anovaContainer"]]
   nodes <- .jaspPoolingNodes(root, "collection")
   tables <- Filter(function(node) {
     if (!is.null(node[["schema"]])) return(TRUE)
@@ -334,7 +409,8 @@ validateJaspPoolingDeclarations <- function(reference) {
   tableIds <- vapply(tables, function(table) as.character(table[["name"]])[1L], "")
   groups <- list()
   name <- result[["name"]]
-  if (is.null(name) || identical(name, "")) name <- root[["name"]]
+  if (is.null(name) || identical(name, ""))
+    name <- if (is.list(anova)) "Anova" else root[["name"]]
   if (identical(name, "")) name <- NULL
   if (!is.null(name)) name <- .jaspPoolingString(name, "analysis name")
 
@@ -389,8 +465,15 @@ validateJaspPoolingDeclarations <- function(reference) {
     if (inherits(parsed, "error")) group$error <- conditionMessage(parsed) else group$plans <- parsed
     groups[[tableId]] <- group
   }
-  if (!length(groups))
+  if (!length(groups)) {
+    declaredError <- if (isTRUE(root[["error"]])) root[["errorMessage"]] else root[["error"]]
+    if ((is.null(declaredError) || identical(declaredError, FALSE)) && is.list(anova))
+      declaredError <- if (isTRUE(anova[["error"]])) anova[["errorMessage"]] else anova[["error"]]
+    if (is.list(declaredError)) declaredError <- declaredError[["errorMessage"]]
+    if (is.character(declaredError) && length(declaredError))
+      .jaspImputationFailure("analysis", "The JASP analysis did not complete successfully. ", declaredError[1L])
     .jaspImputationFailure("missing_outputs", "No annotated tables with pooling metadata were found.")
+  }
   fitIdentities <- Filter(Negate(is.null), lapply(groups, `[[`, "fitIdentity"))
   if (length(unique(fitIdentities)) > 1L)
     .jaspImputationFailure("fit_identity", "Tables in the same run identify different ANOVA fits.")
@@ -402,8 +485,11 @@ validateJaspPoolingDeclarations <- function(reference) {
     ownsTable <- any(vapply(children, function(child) isTRUE(child$name %in% names(groups)), FALSE))
     if (ownsTable) .jaspImputationFailure("analysis", node$name, ": ", node$error$errorMessage[1L])
   }
+  fitIdentity <- if (length(fitIdentities)) fitIdentities[[1L]]
+  .jaspRequireAnovaFitIdentity(name, names(groups), fitIdentity)
+  caseRoster <- .jaspReadCaseRoster(result[[".miCaseRoster"]], fitIdentity)
   list(name = name, analysis = result, tables = stats::setNames(tables, tableIds), groups = groups,
-       fitIdentity = if (length(fitIdentities)) fitIdentities[[1L]])
+       fitIdentity = fitIdentity, caseRoster = caseRoster)
 }
 
 .readJaspRunRows <- function(run, issues = NULL, structureOnly = FALSE) {

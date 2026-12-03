@@ -138,3 +138,112 @@ test_that("a Kruskal-Wallis grouping change can leave its ANOVA fit intact", {
   expect_true(is.na(rank$statistic))
   expect_match(attr(rank, "poolingFailure"), "Kruskal-Wallis grouping")
 })
+
+test_that("persistent case IDs identify reordered and replaced participants", {
+  set.seed(51)
+  data <- data.frame(a = factor(rep(LETTERS[1:3], each = 10L)), score = rnorm(30L),
+                     caseId = sprintf("subject-%02i", 1:30))
+  pooling <- .miIdentityPooling()
+  options <- .miIdentityOptions("a")
+  run <- function(data) .miIdentityRun(data, options)
+  attach <- function(data) pooling$jaspPoolingCases(run(data), data$caseId)
+  ordinary <- run(data)
+  completed <- transform(data, score = 1.05 * score)
+  good <- attach(completed)
+  full <- pooling$jaspPoolingCases(ordinary, data$caseId)
+  reversed <- data[rev(seq_len(nrow(data))), ]
+  reordered <- run(reversed)
+  badOrder <- pooling$jaspPoolingCases(reordered, reversed$caseId)
+  replaced <- data
+  replaced$caseId[1L] <- "new-subject"
+  replaced$score[1L] <- 2
+  badRoster <- attach(replaced)
+  extra <- transform(data[c(1L, 11L, 21L), ], caseId = paste0(caseId, "-extra"))
+  badCount <- attach(rbind(data, extra))
+  small <- attach(data[-c(1L, 11L, 21L), ])
+  structural <- pooling$jaspPoolingReference(small, fullRoster = FALSE)
+  reference <- pooling$jaspPoolingReference(full)
+  expect_identical(pooling$jaspPoolingCases(full, data$caseId), full)
+  expect_error(pooling$jaspPoolingCases(full, rev(data$caseId)), "already has a different")
+  expect_error(pooling$jaspPoolingCases(ordinary, rep("duplicate", nrow(data))), "unique")
+  expect_error(pooling$jaspPoolingCases(ordinary, replace(data$caseId, 1L, NA)), "nonmissing")
+  expect_error(pooling$jaspPoolingCases(ordinary, data$caseId[-1L]), "every fitted observation")
+  expect_identical(full$.miCaseRoster$n, nrow(data))
+  expect_named(full$.miCaseRoster, c("n", "fingerprint"))
+  envelope <- full[intersect(names(full), c("name", "status", "results", ".miCaseRoster"))]
+  encoded <- jsonlite::toJSON(envelope, auto_unbox = TRUE, null = "null", digits = NA)
+  expect_identical(pooling$jaspPoolingReference(encoded)$caseRoster, reference$caseRoster)
+
+  positional <- pooling$jaspPoolingReference(ordinary)
+  expect_null(attr(pooling$poolJaspResults(list(ordinary, reordered), positional), "tableErrors"))
+  expect_null(attr(pooling$poolJaspResults(list(full, good), structural), "tableErrors"))
+  expect_error(pooling$poolJaspResults(list(full, good), small), "case IDs or their order differ",
+               class = "jaspImputationFailure")
+  for (pool in list(pooling$poolJaspResults, pooling$poolJaspAnalysis)) {
+    for (bad in list(badOrder, badRoster, badCount, reordered)) {
+      runs <- list(first = full, "bad-cases" = bad, last = good)
+      failed <- tryCatch(pool(runs, reference), jaspImputationFailure = identity)
+      expect_s3_class(failed, "jaspImputationFailure")
+      expect_identical(failed$code, "case_ids")
+      expect_identical(failed$id, "bad-cases")
+      dropped <- suppressMessages(pool(runs, reference, on_failure = "drop"))
+      audit <- attr(dropped, "imputations")
+      expect_identical(audit$retained, c(TRUE, FALSE, TRUE))
+      expect_identical(audit$code[2L], "case_ids")
+      expect_match(audit$reason[2L], "case IDs")
+    }
+    for (mode in c("error", "drop"))
+      expect_error(pool(list(full, badOrder, good), structural, on_failure = mode), "Supply a full reference",
+                   class = "jaspImputationFailure")
+    mixed <- suppressMessages(pool(list(full, reordered, good), positional, on_failure = "drop"))
+    expect_identical(attr(mixed, "imputations")$retained, c(TRUE, FALSE, TRUE))
+  }
+  failed <- list(name = "Anova", status = "fatalError", results = list(errorMessage = "Test analysis failure."))
+  expect_identical(pooling$jaspPoolingCases(failed, data$caseId), failed)
+  failed$status <- "complete"
+  failed$results$error <- TRUE
+  expect_identical(pooling$jaspPoolingCases(failed, data$caseId), failed)
+})
+
+test_that("ANOVA captures need a readable fit identity even with a broken main declaration", {
+  set.seed(52)
+  data <- data.frame(a = factor(rep(LETTERS[1:3], each = 10L)), score = rnorm(30L))
+  options <- .miIdentityOptions("a")
+  first <- .miIdentityRun(data, options)
+  second <- .miIdentityRun(transform(data, score = 1.08 * score), options)
+  pooling <- .miIdentityPooling()
+  reference <- pooling$jaspPoolingReference(first)
+  old <- first
+  old$name <- NULL
+  removeIdentity <- function(nodes) {
+    lapply(nodes, function(node) {
+      if (!is.list(node)) return(node)
+      if (is.list(node$data)) node$data <- lapply(node$data, function(row) {
+        row$.miFitIdentity <- NULL
+        row
+      })
+      if (is.list(node$collection)) node$collection <- removeIdentity(node$collection)
+      node
+    })
+  }
+  old$results <- removeIdentity(old$results)
+  main <- "anovaContainer_anovaTable"
+  rows <- old$results$anovaContainer$collection[[main]]$data
+  i <- which(vapply(rows, function(row) !is.null(row$.miPooling), FALSE))
+  rows[[i]]$.miPooling <- '{"version":3,"error":"Test declaration failure."}'
+  rows[[i]]$.miFitIdentity <- "unreadable"
+  old$results$anovaContainer$collection[[main]]$data <- rows
+  expect_error(pooling$jaspPoolingReference(old), "Recapture")
+  oldReference <- reference
+  oldReference$fitIdentity <- NULL
+  expect_error(pooling$jaspPoolingReference(oldReference), "Recapture", class = "jaspImputationFailure")
+  for (pool in list(pooling$poolJaspResults, pooling$poolJaspAnalysis)) {
+    runs <- list(first, old, second)
+    expect_error(pool(runs, reference), "Imputation 2: .*Recapture", class = "jaspImputationFailure")
+    dropped <- suppressMessages(pool(runs, reference, on_failure = "drop"))
+    audit <- attr(dropped, "imputations")
+    expect_identical(audit$retained, c(TRUE, FALSE, TRUE))
+    expect_identical(audit$code[2L], "fit_identity")
+    expect_match(audit$reason[2L], "Recapture")
+  }
+})

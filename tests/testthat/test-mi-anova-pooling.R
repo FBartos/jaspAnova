@@ -46,7 +46,7 @@ test_that("native one-way tables pool Rubin, D1 and D2 inputs and keep follow-up
   group <- factor(rep(letters[1:3], c(10, 13, 16)))
   score <- as.integer(group) + rnorm(length(group), sd = as.integer(group))
   data <- replicate(4, data.frame(group, score = score + rnorm(length(group), sd = 0.6)), simplify = FALSE)
-  runs <- .miPublicRuns(data, "group", list("group"), homogeneityTests = TRUE,
+  runs <- .miPublicRuns(data, "group", list("group"), homogeneityTests = TRUE, vovkSellke = TRUE,
     homogeneityCorrectionBrown = TRUE, homogeneityCorrectionWelch = TRUE,
     contrasts = list(list(contrast = "simple", variable = "group")), contrastCi = TRUE,
     postHocTerms = "group", postHocTypeStandard = FALSE, postHocTypeGames = TRUE,
@@ -65,6 +65,15 @@ test_that("native one-way tables pool Rubin, D1 and D2 inputs and keep follow-up
   omnibus <- c("F value", "Df", ".miOmnibusDf2", "Pr(>F)")
   expect_equal(as.numeric(main$omnibus[omnibus]), as.numeric(d1[1L, 1:4]))
   expect_identical(main$omnibus$.miOmnibusMethod, "D1")
+  for (m in 2:3) {
+    small <- pooling$poolJaspResults(runs[seq_len(m)], reference)$anovaContainer_anovaTable$omnibus
+    expect_true(is.finite(small[["F value"]]) && small$Df == 2L)
+    expect_true(is.na(small$.miOmnibusDf2) && is.na(small[["Pr(>F)"]]) && is.na(small$vovkSellke))
+  }
+  rankFields <- .miPublicTable(report, "_kruskalTable")$schema$fields
+  expect_equal(Filter(function(f) f$name == "statistic", rankFields)[[1L]]$title, "F (D2)")
+  notes <- vapply(.miPublicTable(report, "_anovaTable")$footnotes, `[[`, "", "text")
+  expect_true(any(grepl("Vovk-Sellke maximum p-ratio", notes, fixed = TRUE)))
   expect_true(all(is.na(main$brownOmnibus[["Pr(>F)"]])))
 
   b <- vapply(fits, function(fit) coef(fit)[["groupb"]], 0)
@@ -117,10 +126,18 @@ test_that("pooled conditional post hoc uses original families and separate Cohen
   runs <- .miPublicRuns(list(data, nextFit), c("group", "site"), list("group", "site", c("group", "site")),
     postHocTerms = list(list(variable = c("group", "site"))), postHocConditionalTable = TRUE,
     postHocCorrectionTukey = TRUE, postHocCorrectionScheffe = TRUE, postHocCorrectionHolm = TRUE,
-    postHocTypeStandardEffectSize = TRUE, postHocCi = TRUE)
+    postHocTypeStandardEffectSize = TRUE, postHocCi = TRUE, postHocSignificanceFlag = TRUE)
   pooling <- .miPublicPool()
   report <- pooling$poolJaspAnalysis(runs, pooling$jaspPoolingReference(runs[[1L]]))
   conditional <- .miPublicTable(.miPublicTables(report$results), "site2")
+  notes <- vapply(conditional$footnotes, `[[`, "", "text")
+  expect_true(any(grepl("Confidence intervals use tukey", notes, fixed = TRUE)))
+  expect_true(any(grepl("intervals use bonferroni", notes, fixed = TRUE)))
+  for (row in conditional$data) {
+    n <- sum(row$holm < c(.05, .01, .001))
+    flags <- grep("^\\*+$", unlist(row$.footnotes$holm, use.names = FALSE), value = TRUE)
+    expect_identical(flags, if (n) strrep("*", n) else character())
+  }
   col <- function(field, type = 0) .miPublicColumn(conditional, field, type)
   t <- col("t.ratio")
   df <- col("df")
@@ -159,8 +176,12 @@ test_that("native bootstrap tables withhold BCa limits but pool model-based test
     marginalMeanTerms = "group", marginalMeanComparedToZero = TRUE,
     marginalMeanBootstrap = TRUE, marginalMeanBootstrapSamples = 100L)
   pooling <- .miPublicPool()
-  report <- pooling$poolJaspAnalysis(runs, pooling$jaspPoolingReference(runs[[1L]]))
+  report <- pooling$poolJaspAnalysis(runs, pooling$jaspPoolingReference(runs[[1L]]), diagnostics = TRUE)
   tables <- .miPublicTables(report$results)
+  for (suffix in c("_marginalMeansContainer_group_diagnostics", "_postHocStandardContainer_group1_diagnostics")) {
+    detail <- .miPublicTable(tables, suffix)
+    expect_true("Model estimate used for the parametric test" %in% .miPublicColumn(detail, "quantity", ""))
+  }
   marginal <- .miPublicTable(tables, "_marginalMeansContainer_group")
   postHoc <- .miPublicTable(tables, "_postHocStandardContainer_group1")
   for (table in list(marginal, postHoc)) {
