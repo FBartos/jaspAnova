@@ -32,6 +32,7 @@
 * Conover's post hoc tests in Repeated Measures ANOVA now give the same error as the Friedman test when the RM factor is crossed with another RM factor, instead of a table with NaN values ([PR #596](https://github.com/jasp-stats/jaspAnova/pull/596)).
 
 ## Added
+* Classical ANOVA can save inputs for pooling tables across multiply imputed datasets. The [pooling guide](examples/mi-pooling.md) lists the supported statistics and the reasons for unavailable cells.
 * Partial η² and partial ω² as effect size estimates for the Simple Main Effects table in ANOVA, ANCOVA, and Repeated Measures ANOVA, matching SPSS's simple effects effect size. ANOVA and ANCOVA can add confidence intervals (noncentral F, Steiger, 2004). Repeated Measures ANOVA gives the point estimates only, because that method is only established for between-subjects designs.
 
 ## Removed

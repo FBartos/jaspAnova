@@ -42,15 +42,22 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   analysisVars <- unlist(c(options$dependent, options$fixedFactors, options$randomFactors,
                            options$covariates, options$wlsWeights), use.names = FALSE)
   analysisVars <- analysisVars[nzchar(analysisVars)]
+  originalN <- nrow(dataset)
   if (length(analysisVars) > 0L)
     dataset <- jaspBase::excludeNaListwise(dataset, columns = analysisVars)
+  capture <- isTRUE(attr(options$.miParent, "miCaptureEnabled", exact = TRUE))
+  if (ready && capture && nrow(dataset) != originalN)
+    .quitAnalysis(gettext("Multiple-imputation pooling requires completed values for every assigned observation."))
   dataset <- droplevels(dataset)
 
   anovaContainer <- .getAnovaContainer(jaspResults)
+  if (!is.null(options$.miParent)) anovaContainer$dependOn("miPooling")
 
   .anovaCheckErrors(dataset, options, ready)
 
   .anovaModelContainer(anovaContainer, dataset, options, ready)
+  if (ready && capture && !is.null(anovaContainer[["model"]]))
+    options$.miParent <- registerMiModel(options$.miParent, "anova", anovaContainer[["model"]]$object)
 
   .anovaTable(anovaContainer, options, ready)
 
@@ -539,7 +546,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     return()
 
   title <- ifelse(is.null(options$covariates), gettext("ANOVA"), gettext("ANCOVA"))
-  anovaTable <- createJaspTable(title = title, position = 1,
+  anovaTable <- .anovaMiTable(options, title = title, position = 1,
                            dependencies = c("homogeneityCorrectionWelch", "homogeneityCorrectionBrown", "homogeneityCorrectionNone",
                                             "vovkSellke", "effectSizeEstimates", "effectSizeEtaSquared",
                                             "effectSizePartialEtaSquared", "effectSizeOmegaSquared",  "effectSizePartialOmegaSquared",
@@ -551,57 +558,67 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   dfType <- "integer" # Make df an integer unless corrections are applied
   if ((length(corrections) > 1 || any(!"None" %in% corrections)) && is.null(options$covariates)) {
-    anovaTable$addColumnInfo(title = gettext("Homogeneity Correction"), name = "correction", type = "string")
+    anovaTable$addColumnInfo(title = gettext("Homogeneity Correction"), name = "correction", type = "string",
+                             mi = mi("omnibusLabel"))
     dfType <- "number"
   }
 
-  anovaTable$addColumnInfo(title = gettext("Cases"),          name = "cases",   type = "string" )
-  anovaTable$addColumnInfo(title = gettext("Sum of Squares"), name = "Sum Sq",  type = "number")
-  anovaTable$addColumnInfo(title = gettext("df"),             name = "Df",      type = dfType)
-  anovaTable$addColumnInfo(title = gettext("Mean Square"),    name = "Mean Sq", type = "number")
-  anovaTable$addColumnInfo(title = gettext("F"),              name = "F value", type = "number")
-  anovaTable$addColumnInfo(title = gettext("p"),              name = "Pr(>F)",  type = "pvalue")
+  anovaTable$addColumnInfo(title = gettext("Cases"),          name = "cases",   type = "string", mi = mi("omnibusLabel"))
+  anovaTable$addColumnInfo(title = gettext("Sum of Squares"), name = "Sum Sq",  type = "number", mi = mi("gen"))
+  anovaTable$addColumnInfo(title = gettext("df"),             name = "Df",      type = dfType,   mi = mi("df1"))
+  anovaTable$addColumnInfo(title = gettext("Mean Square"),    name = "Mean Sq", type = "number", mi = mi("gen"))
+  anovaTable$addColumnInfo(title = gettext("F"),              name = "F value", type = "number", mi = mi("F", test = options$sumOfSquares))
+  anovaTable$addColumnInfo(title = gettext("p"),              name = "Pr(>F)",  type = "pvalue", mi = mi("p"))
+  .miAnovaDeclareOmnibusFields(anovaTable, signed = TRUE, correction = TRUE)
 
   if (options$vovkSellke) {
-    anovaTable$addColumnInfo(title = gettextf("VS-MPR%s", "\u002A"), name = "vovkSellke", type = "number")
+    anovaTable$addColumnInfo(title = gettextf("VS-MPR%s", "\u002A"), name = "vovkSellke", type = "number", mi = mi("vs"))
     anovaTable$addFootnote(message = .messages("footnote", "VovkSellkeMPR"), symbol = "\u002A")
   }
 
   if (options$effectSizeEstimates) {
 
     if (options$effectSizeEtaSquared) {
-      anovaTable$addColumnInfo(title = "\u03B7\u00B2", name = "eta", type = "number")
+      anovaTable$addColumnInfo(title = "\u03B7\u00B2", name = "eta", type = "number", mi = mi("omnibusEffect"))
       if (options$effectSizeCi) {
         thisOverTitle <- gettextf("%s%% CI for \u03B7\u00B2", options$effectSizeCiLevel * 100)
-        anovaTable$addColumnInfo(name="etaLow", type = "number", title = gettext("Lower"), overtitle = thisOverTitle)
-        anovaTable$addColumnInfo(name="etaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle)
+        anovaTable$addColumnInfo(name="etaLow", type = "number", title = gettext("Lower"), overtitle = thisOverTitle,
+                                 mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
+        anovaTable$addColumnInfo(name="etaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle,
+                                 mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
       }
     }
 
     if (options$effectSizePartialEtaSquared) {
-      anovaTable$addColumnInfo(title = "\u03B7\u00B2\u209A", name = "partialEta", type = "number")
+      anovaTable$addColumnInfo(title = "\u03B7\u00B2\u209A", name = "partialEta", type = "number", mi = mi("omnibusEffect"))
       if (options$effectSizeCi) {
         thisOverTitle <- gettextf("%s%% CI for \u03B7\u00B2\u209A", options$effectSizeCiLevel * 100)
-        anovaTable$addColumnInfo(name="partialEtaLow", type = "number", title = gettext("Lower"), overtitle = thisOverTitle)
-        anovaTable$addColumnInfo(name="partialEtaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle)
+        anovaTable$addColumnInfo(name="partialEtaLow", type = "number", title = gettext("Lower"), overtitle = thisOverTitle,
+                                 mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
+        anovaTable$addColumnInfo(name="partialEtaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle,
+                                 mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
       }
     }
 
     if (options$effectSizeOmegaSquared) {
-      anovaTable$addColumnInfo(title = "\u03C9\u00B2", name = "omega", type = "number")
+      anovaTable$addColumnInfo(title = "\u03C9\u00B2", name = "omega", type = "number", mi = mi("omnibusEffect"))
       if (options$effectSizeCi) {
         thisOverTitle <- gettextf("%s%% CI for \u03C9\u00B2", options$effectSizeCiLevel * 100)
-        anovaTable$addColumnInfo(name="omegaLow", type = "number", title = gettext("Lower"), overtitle = thisOverTitle)
-        anovaTable$addColumnInfo(name="omegaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle)
+        anovaTable$addColumnInfo(name="omegaLow", type = "number", title = gettext("Lower"), overtitle = thisOverTitle,
+                                 mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
+        anovaTable$addColumnInfo(name="omegaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle,
+                                 mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
       }
     }
 
     if (options$effectSizePartialOmegaSquared) {
-      anovaTable$addColumnInfo(title = "\u03C9\u00B2\u209A", name = "partialOmega", type = "number")
+      anovaTable$addColumnInfo(title = "\u03C9\u00B2\u209A", name = "partialOmega", type = "number", mi = mi("omnibusEffect"))
       if (options$effectSizeCi) {
         thisOverTitle <- gettextf("%s%% CI for \u03C9\u00B2\u209A", options$effectSizeCiLevel * 100)
-        anovaTable$addColumnInfo(name="partialOmegaLow", type = "number", title = gettext("Lower"), overtitle = thisOverTitle)
-        anovaTable$addColumnInfo(name="partialOmegaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle)
+        anovaTable$addColumnInfo(name="partialOmegaLow", type = "number", title = gettext("Lower"), overtitle = thisOverTitle,
+                                 mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
+        anovaTable$addColumnInfo(name="partialOmegaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle,
+                                 mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
       }
     }
 
@@ -633,7 +650,9 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     return()
 
   model <- anovaContainer[["anovaResult"]]$object
-  anovaTable$setData(do.call(rbind, model[setdiff(names(model), c("emptyCellFootnote", "welchFootnote"))]))
+  anovaRows <- model[setdiff(names(model), c("emptyCellFootnote", "welchFootnote"))]
+  anovaTable$setData(if (isTRUE(options$miPooling))
+    .miAnovaPrimaryRows(anovaRows, anovaContainer[["model"]]$object, options) else do.call(rbind, anovaRows))
 
   if (!is.null(model[["emptyCellFootnote"]]))
     anovaTable$addFootnote(model[["emptyCellFootnote"]])
@@ -762,9 +781,23 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       contrastResult[["Comparison"]] <- .unv(contrastResult[["contrast"]])
       contrastResult[[".isNewGroup"]] <- c(TRUE, rep(FALSE, nrow(contrastResult)-1))
 
+      if (isTRUE(options$miPooling)) {
+        factors <- seq_along(contrast$variable)
+        coordinates <- unname(lapply(contrCoef[factors], as.character))
+        orderByLevel <- do.call(order, c(coordinates, list(method = "radix")))
+        coordinates <- lapply(coordinates, `[`, orderByLevel)
+        contrastResult[[".miWeights"]] <- vapply(contrCoef[-factors], function(weights)
+          as.character(jsonlite::toJSON(list(levels = coordinates, weights = weights[orderByLevel]),
+                                        digits = I(17))), "")
+      }
+
       contrastResult[["cohenD"]] <- effectSizeResult[["effect.size"]]
       contrastResult[["cohenD_LowerCI"]] <- effectSizeResult[["lower.CL"]]
       contrastResult[["cohenD_UpperCI"]] <- effectSizeResult[["upper.CL"]]
+      if (isTRUE(options$miPooling) && isTRUE(options$contrastEffectSize)) {
+        contrastResult[[".miCohenDSE"]] <- effectSizeResult[["SE"]]
+        contrastResult[[".miCohenDDf"]] <- effectSizeResult[["df"]]
+      }
 
 
       if (contrast$decoded == "custom" | length(contrast$variable) > 1) {
@@ -772,7 +805,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
         weightType <-  if (all(apply(contrastMatrix, 2, function(x) x %% 1 == 0))) "integer" else "number"
         contrastContainer[[contrastContainerName]][["customCoefTable"]] <- .createContrastCoefficientsTableAnova(contrast,
                                                                                                                  contrCoef,
-                                                                                                                 weightType)
+                                                                                                                 weightType,
+                                                                                                                 options)
       }
 
       contrastContainer[[contrastContainerName]][["contrastTable"]]$setData(contrastResult)
@@ -916,11 +950,6 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       thisVarNameRef <- paste0(thisVarName, termIndex)
       byVariable <- if (length(termsToLoop) > 1) postHocVariables[[postHocVarIndex]] else NULL
 
-      postHocStandardContainer[[thisVarNameRef]] <- .createPostHocStandardTable(thisVarName,
-                                                                                byVariable[termIndex],
-                                                                                options,
-                                                                                options$postHocTypeStandardBootstrap)
-
       postHocRef <- emmeans::lsmeans(model, postHocVariablesListV)
       wantsCorrections <- c(options[["postHocCorrectionTukey"]], options[["postHocCorrectionScheffe"]],
                             options[["postHocCorrectionBonferroni"]], options[["postHocCorrectionHolm"]],
@@ -928,17 +957,26 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       postHocCorrections <- c("tukey", "scheffe", "bonferroni", "holm", "sidak", "BH")[wantsCorrections]
       if (sum(wantsCorrections) == 0)
         postHocCorrections <- "none"
+      pairwise <- emmeans::contrast(postHocRef[[postHocVarIndex]], method = "pairwise",
+                                    by = byVariable[termIndex], enhance.levels = FALSE)
+      tukeyMeans <- if (isTRUE(options$miPooling) && "tukey" %in% postHocCorrections) pairwise@misc$famSize
+      scheffeRank <- if (isTRUE(options$miPooling) && "scheffe" %in% postHocCorrections)
+        .anovaMiScheffeRank(pairwise, byVariable[termIndex])
+      numberOfLevels <- nrow(as.data.frame(postHocRef[[postHocVarIndex]]))
+      cohenDComparisons <- if (!"none" %in% postHocCorrections) choose(numberOfLevels, 2)
+      postHocStandardContainer[[thisVarNameRef]] <- .createPostHocStandardTable(thisVarName,
+                                                                                byVariable[termIndex],
+                                                                                options,
+                                                                                options$postHocTypeStandardBootstrap,
+                                                                                cohenDComparisons = cohenDComparisons,
+                                                                                tukeyMeans = if (is.numeric(tukeyMeans) && isTRUE(tukeyMeans >= 2)) tukeyMeans,
+                                                                                scheffeRank = scheffeRank)
       ## Computation
       resultPostHoc <- lapply(postHocCorrections, function(x)
-        summary(emmeans::contrast(postHocRef[[postHocVarIndex]],
-                                  method = "pairwise",
-                                  by = byVariable[termIndex],
-                                  enhance.levels = FALSE),
-                adjust = x,
+        summary(pairwise, adjust = x,
                 infer = c(TRUE, TRUE),
                 level = options$postHocCiLevel))
 
-      numberOfLevels <- nrow(as.data.frame(postHocRef[[postHocVarIndex]]))
       bonfAdjustCIlevel <- if ("none" %in% postHocCorrections) options[["postHocCiLevel"]] else .computeBonferroniConfidence(options[["postHocCiLevel"]],
                                                                                                                              numberOfLevels = numberOfLevels)
 
@@ -962,6 +1000,18 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
       resultPostHoc[["contrast_A"]] <- lapply(allContrasts, `[[`, 1L)
       resultPostHoc[["contrast_B"]] <- lapply(allContrasts, `[[`, 2L)
+      if (isTRUE(options$miPooling)) {
+        # A formatted pair label can be ambiguous when a level contains " - ".
+        weights <- coef(pairwise)
+        gridColumns <- seq_along(postHocVariables[[postHocVarIndex]])
+        grid <- weights[gridColumns]
+        resultPostHoc[[".miPair"]] <- vapply(weights[-gridColumns], function(w)
+          .anovaMiPairKey(grid[w > 0, , drop = FALSE], grid[w < 0, , drop = FALSE]), "")
+        if (options$postHocTypeStandardBootstrap) {
+          resultPostHoc[[".miEstimate"]] <- resultPostHoc[["estimate"]]
+          resultPostHoc[[".miSE"]] <- resultPostHoc[["SE"]]
+        }
+      }
 
       if (isFALSE(is.null(afexModel))) {
         effectSizeResult <- as.data.frame(emmeans::eff_size(postHocRef[[postHocVarIndex]],
@@ -974,6 +1024,10 @@ AncovaInternal <- function(jaspResults, dataset, options) {
         resultPostHoc[["cohenD_UpperCI"]] <- effectSizeResult[["upper.CL"]]
       } else {
         postHocStandardContainer[[thisVarNameRef]]$addFootnote(message = gettext("Some parameters were not estimable due to missingness."))
+      }
+      if (isTRUE(options$miPooling) && isTRUE(options$postHocTypeStandardEffectSize) && !options$postHocTypeStandardBootstrap) {
+        resultPostHoc[[".miCohenDSE"]] <- if (is.null(afexModel)) rep(NA_real_, nrow(resultPostHoc)) else effectSizeResult[["SE"]]
+        resultPostHoc[[".miCohenDDf"]] <- if (is.null(afexModel)) rep(NA_real_, nrow(resultPostHoc)) else effectSizeResult[["df"]]
       }
 
       if (options$postHocTypeStandardBootstrap) {
@@ -1063,9 +1117,10 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
     }
     if (options$postHocLetterTable) {
-      letterTable <- createJaspTable(title = paste0("Letter-Based Grouping - ", thisVarName))
+      letterTable <- .anovaMiTable(options, title = paste0("Letter-Based Grouping - ", thisVarName),
+                                   unavailable = gettext("Letter groupings have no pooled recipe for assembling and ordering the Tukey-adjusted pairwise decisions."))
       for (letterVar in postHocVariables[[postHocVarIndex]])
-        letterTable$addColumnInfo(name=letterVar, type="string", combine = TRUE)
+        letterTable$addColumnInfo(name=letterVar, type="string", combine = TRUE, mi = mi("id"))
 
       letterTable$addColumnInfo(name="Letter", type="string")
       letterTable$addFootnote("If two or more means share the same grouping symbol,
@@ -1086,6 +1141,23 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
 
   return()
+}
+
+.anovaMiScheffeRank <- function(pairwise, by) {
+  rows <- seq_len(nrow(pairwise@linfct))
+  groups <- if (is.null(by)) list(rows) else split(rows, pairwise@grid[[by]], drop = TRUE)
+  ranks <- vapply(groups, function(i) {
+    coefficients <- pairwise@linfct[i, , drop = FALSE]
+    if (anyNA(coefficients)) return(NA_integer_)
+    qr(zapsmall(coefficients))$rank
+  }, 0L)
+  rank <- unique(ranks)
+  if (length(rank) == 1L && isTRUE(rank > 0L)) unname(rank)
+}
+
+.anovaMiPairKey <- function(first, second) {
+  labels <- function(levels) vapply(as.list(levels), as.character, "", USE.NAMES = FALSE)
+  as.character(jsonlite::toJSON(list(first = labels(first), second = labels(second))))
 }
 
 
@@ -1147,21 +1219,25 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   .createPostHocGamesTable <- function(myTitle) {
 
-    postHocTable <- createJaspTable(title = gettextf("Games-Howell Post Hoc Comparisons - %s", myTitle))
+    postHocTable <- .anovaMiTable(options, title = gettextf("Games-Howell Post Hoc Comparisons - %s", myTitle))
+    postHocTable$mi(family = "gamesHowell", adjust = "none")
+    simultaneous <- mi("unavailable", reason = gettext("Games-Howell simultaneous inference requires a joint reference distribution for pooled unequal-variance comparisons."))
+    welch <- mi("unavailable", reason = gettext("The Welch degrees of freedom can differ across imputations; this pooled variance has no Welch reference distribution."))
 
-    postHocTable$addColumnInfo(name="contrast", title=gettext("Comparison"),      type="string")
-    postHocTable$addColumnInfo(name="meanDiff", title=gettext("Mean Difference"), type="number")
+    postHocTable$addColumnInfo(name="contrast", title=gettext("Comparison"),      type="string", mi = mi("id"))
+    postHocTable$addColumnInfo(name=".miPair", type="string", mi = mi("id"), visible = FALSE)
+    postHocTable$addColumnInfo(name="meanDiff", title=gettext("Mean Difference"), type="number", mi = mi("coef"))
 
     if (options$postHocCi) {
       thisOverTitle <- gettextf("%.0f%% CI for Mean Difference", options$postHocCiLevel * 100)
-      postHocTable$addColumnInfo(name="lowerCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitle)
-      postHocTable$addColumnInfo(name="upperCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitle)
+      postHocTable$addColumnInfo(name="lowerCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitle, mi = simultaneous)
+      postHocTable$addColumnInfo(name="upperCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitle, mi = simultaneous)
     }
 
-    postHocTable$addColumnInfo(name="SE",                                         type="number")
-    postHocTable$addColumnInfo(name="t",                                          type="number")
-    postHocTable$addColumnInfo(name="df",                                         type="number")
-    postHocTable$addColumnInfo(name="pTukey", title=gettext("p<sub>tukey</sub>"), type="pvalue")
+    postHocTable$addColumnInfo(name="SE",                                         type="number", mi = mi("se"))
+    postHocTable$addColumnInfo(name="t",                                          type="number", mi = welch)
+    postHocTable$addColumnInfo(name="df",                                         type="number", mi = welch)
+    postHocTable$addColumnInfo(name="pTukey", title=gettext("p<sub>tukey</sub>"), type="pvalue", mi = simultaneous)
 
     postHocTable$showSpecifiedColumnsOnly <- TRUE
     postHocTable$addFootnote(message = gettext("Results based on uncorrected means."))
@@ -1218,6 +1294,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       }
     }
 
+    if (isTRUE(options$miPooling))
+      gamesResult[[".miPair"]] <- utils::combn(variableLevels, 2L, function(pair) .anovaMiPairKey(pair[1L], pair[2L]))
     postHocGamesContainer[[gamesVar]]$setData(gamesResult)
 
     if (options$postHocSignificanceFlag)
@@ -1244,20 +1322,23 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   .createPostHocDunnettTable <- function(myTitle) {
 
-    postHocTable <- createJaspTable(title = gettextf("Dunnett Post Hoc Comparisons - %s", myTitle))
+    postHocTable <- .anovaMiTable(options, title = gettextf("Dunnett Post Hoc Comparisons - %s", myTitle))
+    postHocTable$mi(family = "dunnett", adjust = "none")
+    simultaneous <- mi("unavailable", reason = gettext("Dunnett simultaneous inference requires the joint covariance and reference distribution for pooled control comparisons."))
 
-    postHocTable$addColumnInfo(name="contrast",title=gettext("Comparison"),      type="string")
-    postHocTable$addColumnInfo(name="meanDiff",title=gettext("Mean Difference"), type="number")
+    postHocTable$addColumnInfo(name="contrast",title=gettext("Comparison"),      type="string", mi = mi("id"))
+    postHocTable$addColumnInfo(name="meanDiff",title=gettext("Mean Difference"), type="number", mi = mi("coef"))
 
     if (options$postHocCi) {
       thisOverTitle <- gettextf("%s%% CI for Mean Difference", options$postHocCiLevel * 100)
-      postHocTable$addColumnInfo(name="lowerCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitle)
-      postHocTable$addColumnInfo(name="upperCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitle)
+      postHocTable$addColumnInfo(name="lowerCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitle, mi = simultaneous)
+      postHocTable$addColumnInfo(name="upperCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitle, mi = simultaneous)
     }
 
-    postHocTable$addColumnInfo(name="SE", type="number")
-    postHocTable$addColumnInfo(name="t", type="number")
-    postHocTable$addColumnInfo(name="p", title=gettext("p<sub>Dunnett</sub>"), type="pvalue")
+    postHocTable$addColumnInfo(name="SE", type="number", mi = mi("se"))
+    postHocTable$addColumnInfo(name="t", type="number", mi = mi("t"))
+    postHocTable$addColumnInfo(name="p", title=gettext("p<sub>Dunnett</sub>"), type="pvalue", mi = simultaneous)
+    postHocTable$addColumnInfo(name=".miDf", type="number", mi = mi("df"), visible = FALSE)
 
     postHocTable$showSpecifiedColumnsOnly <- TRUE
     postHocTable$addFootnote(message = gettext("Results based on uncorrected means."))
@@ -1289,6 +1370,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                   t = dunnettResult$tstat,
                                   p = dunnettResult$pvalues)
 
+      if (isTRUE(options$miPooling))
+        dunnettResult[[".miDf"]] <- df.residual(dunAOV)
       postHocDunnettContainer[[dunnettVar]]$setData(dunnettResult)
 
       if (options$postHocSignificanceFlag)
@@ -1323,16 +1406,18 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
 .anovaLevenesTable <- function(anovaContainer, dataset, options, ready) {
 
-  leveneTable <- createJaspTable(title = gettext("Test for Equality of Variances (Levene's)"))
+  leveneTable <- .anovaMiTable(options, title = gettext("Test for Equality of Variances (Levene's)"))
+  leveneTable$mi(rowOrder = TRUE)
+  .miAnovaDeclareOmnibusFields(leveneTable)
 
-  leveneTable$addColumnInfo(name="F",   title=gettext("F"),   type="number")
-  leveneTable$addColumnInfo(name="df1", title=gettext("df1"), type="number")
-  leveneTable$addColumnInfo(name="df2", title=gettext("df2"), type="number")
-  leveneTable$addColumnInfo(name="p",   title=gettext("p"),   type="pvalue")
+  leveneTable$addColumnInfo(name="F",   title=gettext("F"),   type="number", mi = mi("F"))
+  leveneTable$addColumnInfo(name="df1", title=gettext("df1"), type="number", mi = mi("df1"))
+  leveneTable$addColumnInfo(name="df2", title=gettext("df2"), type="number", mi = mi("df2"))
+  leveneTable$addColumnInfo(name="p",   title=gettext("p"),   type="pvalue", mi = mi("p"))
 
 
   if (options$vovkSellke) {
-    leveneTable$addColumnInfo(title = gettextf("VS-MPR%s", "\u002A"), name = "vovkSellke", type = "number")
+    leveneTable$addColumnInfo(title = gettextf("VS-MPR%s", "\u002A"), name = "vovkSellke", type = "number", mi = mi("vs"))
     leveneTable$addFootnote(message = .messages("footnote", "VovkSellkeMPR"), symbol = "\u002A")
   }
 
@@ -1356,11 +1441,16 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     return()
   }
 
-  leveneTable$setData(data.frame(F = leveneResult$`F value`[1],
-                                 df1 = leveneResult$Df[1],
-                                 df2 = leveneResult$Df[2],
-                                 p = leveneResult$`Pr(>F)`[1],
-                                 vovkSellke = VovkSellkeMPR(leveneResult$`Pr(>F)`[1])))
+  leveneRows <- data.frame(F = leveneResult$`F value`[1], df1 = leveneResult$Df[1], df2 = leveneResult$Df[2],
+                          p = leveneResult$`Pr(>F)`[1], vovkSellke = VovkSellkeMPR(leveneResult$`Pr(>F)`[1]))
+  if (isTRUE(options$miPooling)) {
+    groups <- lapply(dataset[.v(options$fixedFactors)], levels)
+    occupied <- unique(dataset[names(groups)])
+    orderCells <- do.call(order, c(unname(as.list(occupied)), list(method = "radix")))
+    leveneRows$.miOmnibusSignature <- .miAnovaHash(list(model = .miAnovaFitIdentity(model), groups = groups,
+      occupied = as.list(occupied[orderCells, , drop = FALSE])))
+  }
+  leveneTable$setData(leveneRows)
 
   return()
 }
@@ -1444,8 +1534,15 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     marginalResult[[".isNewGroup"]][which(marginalResult[, 1] == marginalResult[1, 1])] <- TRUE
 
     names(marginalResult)[1:length(individualTerms)] <- individualTerms
+    if (isTRUE(options$miPooling) && !options$marginalMeanBootstrap && !options$marginalMeanComparedToZero)
+      marginalResult[[".miDf"]] <- marginalResult[["df"]]
 
     if (options$marginalMeanBootstrap) {
+
+      if (isTRUE(options$miPooling) && isTRUE(options$marginalMeanComparedToZero)) {
+        marginalResult[[".miEstimate"]] <- marginalResult[["lsmean"]]
+        marginalResult[[".miSE"]] <- marginalResult[["SE"]]
+      }
 
       startProgressbar(options[["marginalMeanBootstrapSamples"]],
                        label = gettext("Bootstrapping Marginal Means"))
@@ -1526,7 +1623,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                                                                      "simpleEffectSizePartialOmegaSquared",
                                                                                      "simpleEffectSizeCi",
                                                                                      "simpleEffectSizeCiLevel"))
-  simpleEffectsTable <- createJaspTable(title = gettextf("Simple Main Effects - %s", options$simpleMainEffectFactor))
+  simpleEffectsTable <- .anovaMiTable(options, title = gettextf("Simple Main Effects - %s", options$simpleMainEffectFactor))
 
   anovaContainer[["simpleEffectsContainer"]][["simpleEffectsTable"]] <- simpleEffectsTable
 
@@ -1537,20 +1634,21 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   simpleEffectsTable[["title"]] <- gettextf("Simple Main Effects - %s", options$simpleMainEffectFactor)
 
   simpleEffectsTable$addColumnInfo(name = "modOne", title = gettextf("Level of %s", moderatorTerms[1]),
-                                   type = "string", combine = TRUE)
+                                   type = "string", combine = TRUE, mi = mi("id"))
 
   if (nMods == 2)
     simpleEffectsTable$addColumnInfo(name = "modTwo", title = gettextf("Level of %s", moderatorTerms[2]),
-                                   type = "string", combine = TRUE)
+                                   type = "string", combine = TRUE, mi = mi("id"))
 
 
-  simpleEffectsTable$addColumnInfo(name = "Sum Sq",  type = "number",  title = gettext("Sum of Squares"))
-  simpleEffectsTable$addColumnInfo(name = "Df",      type = "integer", title = gettext("df"))
-  simpleEffectsTable$addColumnInfo(name = "Mean Sq", type = "number",  title = gettext("Mean Square"))
-  simpleEffectsTable$addColumnInfo(name = "F value", type = "number",  title = gettext("F"))
-  simpleEffectsTable$addColumnInfo(name = "Pr(>F)",  type = "pvalue",  title = gettext("p"))
+  simpleEffectsTable$addColumnInfo(name = "Sum Sq",  type = "number",  title = gettext("Sum of Squares"), mi = mi("gen"))
+  simpleEffectsTable$addColumnInfo(name = "Df",      type = "integer", title = gettext("df"),             mi = mi("df1"))
+  simpleEffectsTable$addColumnInfo(name = "Mean Sq", type = "number",  title = gettext("Mean Square"),    mi = mi("gen"))
+  simpleEffectsTable$addColumnInfo(name = "F value", type = "number",  title = gettext("F"),              mi = mi("F", test = options$sumOfSquares))
+  simpleEffectsTable$addColumnInfo(name = "Pr(>F)",  type = "pvalue",  title = gettext("p"),              mi = mi("p"))
+  .miAnovaDeclareOmnibusFields(simpleEffectsTable, signed = TRUE)
 
-  .addSimpleEffectSizeColumns(simpleEffectsTable, options)
+  .addSimpleEffectSizeColumns(simpleEffectsTable, options, miColumns = TRUE)
 
   simpleEffectsTable$showSpecifiedColumnsOnly <- TRUE
 
@@ -1585,6 +1683,13 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   simpleEffectResult[[".isNewGroup"]] <- c(TRUE, rep(FALSE, nrow(simpleEffectResult)-1))
   emptyCaseIndices <- emptyCases <- NULL
   allSimpleModels <- list()
+  poolSimpleEffects <- isTRUE(options$miPooling)
+  if (poolSimpleEffects) {
+    fullFit <- anovaContainer[["model"]]$object
+    simpleSignature <- list(model = .miAnovaFitIdentity(fullFit), type = options$sumOfSquares,
+                            effect = options$simpleMainEffectFactor, moderators = moderatorTerms)
+    simpleFits <- vector("list", nrow(simpleEffectResult))
+  }
 
   for (i in 1:nrow(simpleEffectResult)) {
 
@@ -1611,6 +1716,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       simpleResult[[".isNewGroup"]] <- NULL
 
       allSimpleModels[[i]] <- simpleResult[simpleMainEffectFactorBase64, ]
+      if (poolSimpleEffects)
+        simpleFits[i] <- list(anovaContainer[["simpleEffectsContainer"]][["model"]]$object)
       anovaContainer[["simpleEffectsContainer"]][["model"]] <- NULL
 
     }
@@ -1636,6 +1743,12 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                                                                 fullAnovaDf, options))
   }
 
+  if (poolSimpleEffects) {
+    simpleEffectResult$.miOmnibusSignature <- .miAnovaHash(simpleSignature)
+    simpleEffectResult$.miOmnibusOperands <- vapply(seq_len(nrow(simpleEffectResult)), function(i)
+      .miAnovaSignedOperands(simpleFits[[i]], simpleMainEffectFactorBase64, options$sumOfSquares,
+        simpleEffectResult[["Df"]][i], simpleEffectResult[["F value"]][i], fullAnovaDf, fullAnovaMS), "")
+  }
   simpleEffectsTable$setData(simpleEffectResult)
 
   return()
@@ -1650,27 +1763,32 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                                               dependencies = c("kruskalWallisFactors", "kruskalCiLevel",
                                                                                "kruskalEpsilon", "kruskalEta", "postHocTypeDunn",
                                                                                "kruskalEffectSizeEstimates"))
-  kruskalTable <- createJaspTable(title = gettext("Kruskal-Wallis Test"))
+  kruskalTable <- .anovaMiTable(options, title = gettext("Kruskal-Wallis Test"))
 
   anovaContainer[["kruskalContainer"]][["kruskalTable"]] <- kruskalTable
 
-  kruskalTable$addColumnInfo(name = "factor",    title=gettext("Factor"),    type = "string")
-  kruskalTable$addColumnInfo(name = "statistic", title=gettext("Statistic"), type = "number")
-  kruskalTable$addColumnInfo(name = "df",        title=gettext("df"),        type = "integer")
-  kruskalTable$addColumnInfo(name = "p",         title=gettext("p"),         type = "pvalue")
+  kruskalTable$addColumnInfo(name = "factor",    title=gettext("Factor"),    type = "string", mi = mi("id"))
+  kruskalTable$addColumnInfo(name = "statistic", title=gettext("Statistic"), type = "number", mi = mi("chisq"))
+  kruskalTable$addColumnInfo(name = "df",        title=gettext("df"),        type = "integer", mi = mi("df1"))
+  kruskalTable$addColumnInfo(name = "p",         title=gettext("p"),         type = "pvalue", mi = mi("p"))
+  .miAnovaDeclareOmnibusFields(kruskalTable)
 
   if (options[["kruskalEpsilon"]] && options[["kruskalEffectSizeEstimates"]]) {
-    kruskalTable$addColumnInfo(name = "epsiSqr", title=gettextf("Rank %s", "\u03B5\u00B2"), type = "number")
+    kruskalTable$addColumnInfo(name = "epsiSqr", title=gettextf("Rank %s", "\u03B5\u00B2"), type = "number", mi = mi("gen"))
     thisOverTitle <- gettextf("%1$i%% CI for Rank %2$s", options$kruskalCiLevel * 100, "\u03B5\u00B2")
-    kruskalTable$addColumnInfo(name="lowerEpsiCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitle)
-    kruskalTable$addColumnInfo(name="upperEpsiCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitle)
+    kruskalTable$addColumnInfo(name="lowerEpsiCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitle,
+                               mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
+    kruskalTable$addColumnInfo(name="upperEpsiCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitle,
+                               mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
   }
 
   if (options[["kruskalEta"]] && options[["kruskalEffectSizeEstimates"]]) {
-    kruskalTable$addColumnInfo(name = "etaSqr", title=gettextf("Rank %s", "\u03B7\u00B2"), type = "number")
+    kruskalTable$addColumnInfo(name = "etaSqr", title=gettextf("Rank %s", "\u03B7\u00B2"), type = "number", mi = mi("gen"))
     thisOverTitle <- gettextf("%1$i%% CI for Rank %2$s", options$kruskalCiLevel * 100, "\u03B7\u00B2")
-    kruskalTable$addColumnInfo(name="lowerEtaCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitle)
-    kruskalTable$addColumnInfo(name="upperEtaCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitle)
+    kruskalTable$addColumnInfo(name="lowerEtaCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitle,
+                               mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
+    kruskalTable$addColumnInfo(name="upperEtaCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitle,
+                               mi = mi("unavailable", reason = .miAnovaEffectIntervalReason))
   }
 
   kruskalTable$showSpecifiedColumnsOnly <- TRUE
@@ -1697,7 +1815,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   }
 
-  kruskalTable$setData(data.frame(factor = names(kruskalResultsList),
+  kruskalRows <- data.frame(factor = names(kruskalResultsList),
                                   statistic = sapply(kruskalResultsList, function(x) x$statistic),
                                   df = sapply(kruskalResultsList, function(x) x$parameter),
                                   p = sapply(kruskalResultsList, function(x) x$p.value),
@@ -1706,7 +1824,15 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                   upperEpsiCI = sapply(kruskalEpsilonList, function(x) x$CI_high),
                                   etaSqr = sapply(kruskalEtaList, function(x) x$rank_eta_squared),
                                   lowerEtaCI = sapply(kruskalEtaList, function(x) x$CI_low),
-                                  upperEtaCI = sapply(kruskalEtaList, function(x) x$CI_high)))
+                                  upperEtaCI = sapply(kruskalEtaList, function(x) x$CI_high))
+  if (isTRUE(options$miPooling))
+    kruskalRows$.miOmnibusSignature <- vapply(names(kruskalResultsList), function(term) {
+      pair <- dataset[c(options$dependent, term)]
+      pair <- pair[stats::complete.cases(pair), , drop = FALSE]
+      .miAnovaHash(list(outcome = options$dependent, factor = term, levels = levels(factor(pair[[term]])),
+                        sample = row.names(pair)))
+    }, "")
+  kruskalTable$setData(kruskalRows)
 
   if (options$postHocTypeDunn)
     .anovaDunnTable(anovaContainer[["kruskalContainer"]], dataset, options,  anovaContainer[["model"]]$object)
@@ -1751,16 +1877,18 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   .createPostHocDunnTable <- function(myTitle) {
 
-    postHocTable <- createJaspTable(title = gettextf("Dunn's Post Hoc Comparisons - %s", myTitle))
+    postHocTable <- .anovaMiTable(options, title = gettextf("Dunn's Post Hoc Comparisons - %s", myTitle))
+    rankTest <- mi("unavailable", reason = gettext("Pooling Dunn's inference requires a reference distribution for the pooled signed rank contrasts and their tie corrections."))
 
-    postHocTable$addColumnInfo(name="contrast",   title=gettext("Comparison"),       type="string")
-    postHocTable$addColumnInfo(name="z",                                             type="number")
-    postHocTable$addColumnInfo(name="wA",         title=gettext("W<sub>i</sub>"),    type="number")
-    postHocTable$addColumnInfo(name="wB",         title=gettext("W<sub>j</sub>"),    type="number")
-    postHocTable$addColumnInfo(name="rbs",        title=gettext("r<sub>rb</sub>"),   type="number")
-    postHocTable$addColumnInfo(name="pval",       title=gettext("p"),                type="pvalue")
-    postHocTable$addColumnInfo(name="bonferroni", title=gettext("p<sub>Bonf</sub>"), type="pvalue")
-    postHocTable$addColumnInfo(name="holm",       title=gettext("p<sub>Holm</sub>"), type="pvalue")
+    postHocTable$addColumnInfo(name="contrast",   title=gettext("Comparison"),      type="string", mi = mi("id"))
+    postHocTable$addColumnInfo(name=".miPair", type="string", mi = mi("id"), visible = FALSE)
+    postHocTable$addColumnInfo(name="z",                                             type="number", mi = rankTest)
+    postHocTable$addColumnInfo(name="wA",         title=gettext("W<sub>i</sub>"),    type="number", mi = mi("gen"))
+    postHocTable$addColumnInfo(name="wB",         title=gettext("W<sub>j</sub>"),    type="number", mi = mi("gen"))
+    postHocTable$addColumnInfo(name="rbs",        title=gettext("r<sub>rb</sub>"),   type="number", mi = mi("gen"))
+    postHocTable$addColumnInfo(name="pval",       title=gettext("p"),                type="pvalue", mi = rankTest)
+    postHocTable$addColumnInfo(name="bonferroni", title=gettext("p<sub>Bonf</sub>"), type="pvalue", mi = rankTest)
+    postHocTable$addColumnInfo(name="holm",       title=gettext("p<sub>Holm</sub>"), type="pvalue", mi = rankTest)
 
     return(postHocTable)
   }
@@ -1825,6 +1953,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     dunnResult[["bonferroni"]] <- p.adjust(allP, method = "bonferroni")
     dunnResult[["holm"]] <- p.adjust(allP, method = "holm")
 
+    if (isTRUE(options$miPooling))
+      dunnResult[[".miPair"]] <- utils::combn(variableLevels, 2L, function(pair) .anovaMiPairKey(pair[1L], pair[2L]))
     kruskalContainer[["dunnContainer"]][[dunnVar]]$setData(dunnResult)
     kruskalContainer[["dunnContainer"]][[dunnVar]]$addFootnote(message = gettext("Rank-biserial correlation based on individual Mann-Whitney tests."))
     if (!is.null(ignoredNote))

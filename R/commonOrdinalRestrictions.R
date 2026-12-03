@@ -444,24 +444,26 @@
   reference  <- options[["restrictedModelComparisonReference"]]
 
   # define
-  comparisonTable <- createJaspTable(title        = gettext("Model Comparison Table"),
-                                     position     = 1,
-                                     dependencies = c("restrictedModelComparisonWeights", "restrictedModelComparisonReference")
-                                     )
+  comparisonTable <- .anovaMiTable(options, title = gettext("Model Comparison Table"),
+                                   position = 1,
+                                   dependencies = c("restrictedModelComparisonWeights", "restrictedModelComparisonReference"),
+                                   note = gettext("Log-likelihoods, penalties, and information criteria are descriptive averages across completed datasets."))
+  comparisonTable$mi(rowOrder = TRUE)
+  weight <- mi("unavailable", reason = gettext("Order-restricted information-criterion weights and their ratios require a model comparison that combines evidence across imputations."))
   comparisonTable$showSpecifiedColumnsOnly <- TRUE
-  comparisonTable$addColumnInfo(name = "modelNames", title = gettext("Model"),   type = "string")
-  comparisonTable$addColumnInfo(name = "loglik",     title = gettext("Log-likelihood"),      type = "number")
-  comparisonTable$addColumnInfo(name = "penalty",    title = gettext("Penalty"), type = "number")
+  comparisonTable$addColumnInfo(name = "modelNames", title = gettext("Model"),          type = "string", mi = mi("id"))
+  comparisonTable$addColumnInfo(name = "loglik",     title = gettext("Log-likelihood"), type = "number", mi = mi("gen"))
+  comparisonTable$addColumnInfo(name = "penalty",    title = gettext("Penalty"),        type = "number", mi = mi("gen"))
   if (type == "goric") {
-    comparisonTable$addColumnInfo(name = "goric",         title = gettext("GORIC"),  type = "number")
-    comparisonTable$addColumnInfo(name = "goric.weights", title = gettext("Weight"), type = "number")
+    comparisonTable$addColumnInfo(name = "goric",         title = gettext("GORIC"),  type = "number", mi = mi("gen"))
+    comparisonTable$addColumnInfo(name = "goric.weights", title = gettext("Weight"), type = "number", mi = weight)
   } else if (type == "gorica"){
-    comparisonTable$addColumnInfo(name = "gorica",         title = gettext("GORICA"), type = "number")
-    comparisonTable$addColumnInfo(name = "gorica.weights", title = gettext("Weight"), type = "number")
+    comparisonTable$addColumnInfo(name = "gorica",         title = gettext("GORICA"), type = "number", mi = mi("gen"))
+    comparisonTable$addColumnInfo(name = "gorica.weights", title = gettext("Weight"), type = "number", mi = weight)
   }
 
   if(options[["restrictedModelComparisonWeights"]])
-    comparisonTable$addColumnInfo(name = "ratio", title = gettext("Weights ratio"), type = "number")
+    comparisonTable$addColumnInfo(name = "ratio", title = gettext("Weights ratio"), type = "number", mi = weight)
 
   abbrev     <- switch(type,
                        goric = gettext("GORIC = Generalized Order-Restricted Information Criterion (Kuiper, Hoijtink, & Silvapulle, 2011)."),
@@ -514,11 +516,11 @@
     type <- ""
   }
   # define
-  comparisonMatrix <- createJaspTable(title        = gettextf("Relative %s-Weights", toupper(type)),
-                                      position     = 2,
-                                      dependencies = c("restrictedModelComparisonMatrix")
-                                      )
-  comparisonMatrix$addColumnInfo(name = "model", title = gettext("Model"))
+  comparisonMatrix <- .anovaMiTable(options, title = gettextf("Relative %s-Weights", toupper(type)),
+                                    position = 2,
+                                    dependencies = c("restrictedModelComparisonMatrix"),
+                                    unavailable = gettext("Relative information-criterion weights require a model comparison that combines evidence across imputations."))
+  comparisonMatrix$addColumnInfo(name = "model", title = gettext("Model"), mi = mi("id"))
   container[["comparisonMatrix"]] <- comparisonMatrix
 
   if(!ready) return()
@@ -544,12 +546,12 @@
 .aorModelComparisonCompareCoefficients <- function(container, options, modelComparison, models, ready) {
   if(!is.null(container[["coefficientsTable"]]) || !options[["restrictedModelComparisonCoefficients"]]) return()
 
-  coefficientsTable <- createJaspTable(title        = gettext("Coefficients Comparison"),
-                                       position     = 3,
-                                       dependencies = c("restrictedModelComparisonCoefficients", "restrictedModelComparisonCoefficientsHighlight")
-                                       )
+  coefficientsTable <- .anovaMiTable(options, title = gettext("Coefficients Comparison"),
+                                     position = 3,
+                                     dependencies = c("restrictedModelComparisonCoefficients", "restrictedModelComparisonCoefficientsHighlight"),
+                                     note = gettext("Reported coefficients are descriptive averages across completed datasets."))
   coefficientsTable$showSpecifiedColumnsOnly <- TRUE
-  coefficientsTable$addColumnInfo(name = "coef", title = gettext("Coefficient"), type = "string")
+  coefficientsTable$addColumnInfo(name = "coef", title = gettext("Coefficient"), type = "string", mi = mi("id"))
 
 
   container[["coefficientsTable"]] <- coefficientsTable
@@ -575,7 +577,7 @@
   names(unrestrictedCoefficients) <- .aorRenameInterceptRemoveColon(basicParameters)
 
   for(index in seq_len(nrow(result)))
-    coefficientsTable$addColumnInfo(name = result[["model"]][[index]], title = result[["modelNames"]][[index]], type = "number")
+    coefficientsTable$addColumnInfo(name = result[["model"]][[index]], title = result[["modelNames"]][[index]], type = "number", mi = mi("gen"))
 
   coefficientsTable$setData(df)
 
@@ -648,12 +650,13 @@
     position  = 1
   )
 
-  .aorModelRestrictionMatrix(modelSummaryContainer, model)
+  .aorModelRestrictionMatrix(modelSummaryContainer, model, options)
   .aorModelCoefficients     (modelSummaryContainer, model, options)
 }
 
-.aorModelRestrictionMatrix <- function(container, model) {
-  restrictionMatrix <- createJaspTable(title = gettext("Restriction Matrix"))
+.aorModelRestrictionMatrix <- function(container, model, options) {
+  restrictionMatrix <- .anovaMiTable(options, title = gettext("Restriction Matrix"))
+  restrictionMatrix$mi(rowOrder = TRUE)
   container[["restrictionMatrix"]] <- restrictionMatrix
 
   coefs <- names(model[["fit"]][["b.restr"]])
@@ -661,11 +664,11 @@
   coefNames <- character(length(coefs))
   for(i in seq_along(coefs)) {
     coef <- paste0("coef", i)
-    restrictionMatrix$addColumnInfo(name = coef, title = coefs[i], type = "number", overtitle = gettext("Left-hand side (lhs)"))
+    restrictionMatrix$addColumnInfo(name = coef, title = coefs[i], type = "number", overtitle = gettext("Left-hand side (lhs)"), mi = mi("gen", pool = "common"))
     coefNames[i] <- coef
   }
 
-  restrictionMatrix$addColumnInfo(name = "rhs", title = gettext("Right-hand side (rhs)"), type = "number")
+  restrictionMatrix$addColumnInfo(name = "rhs", title = gettext("Right-hand side (rhs)"), type = "number", mi = mi("gen", pool = "common"))
 
 
   # fill
@@ -678,27 +681,34 @@
 }
 
 .aorModelCoefficients <- function(container, model, options) {
-  coefficientsTable <- createJaspTable(title = gettext("Coefficients"))
+  bootstrap <- !is.null(model[["bootstrapSamples"]])
+  pointNote <- if (bootstrap)
+    gettext("Reported coefficients average the bootstrap medians across completed datasets.")
+  else
+    gettext("Reported coefficients are descriptive averages across completed datasets.")
+  coefficientsTable <- .anovaMiTable(options, title = gettext("Coefficients"), note = pointNote)
   container[["coefficientsTable"]] <- coefficientsTable
 
   coefs <- model[["coefficients"]]
 
   if(!isTryError(coefs)) {
 
-    coefficientsTable$addColumnInfo(name = "coef",     title = gettext("Coefficient"), type = "string")
-    coefficientsTable$addColumnInfo(name = "estimate", title = gettext("Estimate"),    type = "number")
+    uncertainty <- mi("unavailable", reason = gettext("Pooled inference for restricted coefficients requires a method that accounts for the imposed constraints across imputations."))
+    coefficientsTable$addColumnInfo(name = "coef",     title = gettext("Coefficient"), type = "string", mi = mi("id"))
+    coefficientsTable$addColumnInfo(name = "estimate", title = gettext("Estimate"),    type = "number", mi = mi("gen"))
     if(!is.null(coefs[["se"]]))
-      coefficientsTable$addColumnInfo(name = "se",     title = gettext("SE"),          type = "number")
+      coefficientsTable$addColumnInfo(name = "se",     title = gettext("SE"),          type = "number", mi = uncertainty)
     if(!is.null(coefs[["t"]]))
-      coefficientsTable$addColumnInfo(name = "t",      title = gettext("t"),           type = "number")
+      coefficientsTable$addColumnInfo(name = "t",      title = gettext("t"),           type = "number", mi = uncertainty)
     if(!is.null(coefs[["p"]]))
-      coefficientsTable$addColumnInfo(name = "p",      title = gettext("p"),           type = "pvalue")
+      coefficientsTable$addColumnInfo(name = "p",      title = gettext("p"),           type = "pvalue", mi = uncertainty)
 
 
-    if(!is.null(model[["bootstrapSamples"]])) {
+    if(bootstrap) {
       overtitle <- gettextf("%s%% CI", 100*options[["restrictedBootstrapCiLevel"]])
-      coefficientsTable$addColumnInfo(name = "lower",    title = gettext("Lower"),       type = "number", overtitle = overtitle)
-      coefficientsTable$addColumnInfo(name = "upper",    title = gettext("Upper"),       type = "number", overtitle = overtitle)
+      interval <- mi("unavailable", reason = gettext("Percentile intervals require a bootstrap procedure that combines imputation and resampling."))
+      coefficientsTable$addColumnInfo(name = "lower",    title = gettext("Lower"),       type = "number", overtitle = overtitle, mi = interval)
+      coefficientsTable$addColumnInfo(name = "upper",    title = gettext("Upper"),       type = "number", overtitle = overtitle, mi = interval)
       coefficientsTable$addFootnote(gettextf("Estimates based on %s successful bootstrap replicates.", model[["bootstrapSamples"]]))
     }
 
@@ -713,12 +723,13 @@
 .aorInformativeHypothesisTest <- function(container, options, model) {
   if(!is.null(container[["ihtTable"]]) || !model[["informedHypothesisTest"]]) return()
 
-  ihtTable <- createJaspTable(title = gettext("Informative Hypothesis Tests"), position = 3)
+  ihtTable <- .anovaMiTable(options, title = gettext("Informative Hypothesis Tests"), position = 3,
+                           unavailable = gettext("Pooling informative hypothesis tests requires a joint test for the imposed restrictions and their hypothesis-specific reference distributions."))
   container[["ihtTable"]] <- ihtTable
   ihtTable$showSpecifiedColumnsOnly <- TRUE
 
-  ihtTable$addColumnInfo(name = "typeName", title = gettext("Hypothesis"),      type = "string", combine = TRUE)
-  ihtTable$addColumnInfo(name = "test",     title = gettext("Test"),            type = "string", combine = TRUE)
+  ihtTable$addColumnInfo(name = "typeName", title = gettext("Hypothesis"),      type = "string", combine = TRUE, mi = mi("id"))
+  ihtTable$addColumnInfo(name = "test",     title = gettext("Test"),            type = "string", combine = TRUE, mi = mi("id"))
   ihtTable$addColumnInfo(name = "stat",     title = gettext("Test Statistic"),  type = "number")
   ihtTable$addColumnInfo(name = "pvalue",   title = gettext("p"),               type = "pvalue")
 
@@ -820,23 +831,31 @@
   tableName <- paste(variables, collapse="_")
   if(!is.null(container[[tableName]])) return()
 
-  marginalMeansTable <- createJaspTable(title    = paste(variables, collapse=" \u273B "),
-                                        position = position)
+  bootstrap <- !is.null(model[["bootstrapSamples"]])
+  pointNote <- if (bootstrap)
+    gettext("Reported marginal means average the bootstrap medians across completed datasets.")
+  else
+    gettext("Reported marginal means are descriptive averages across completed datasets.")
+  marginalMeansTable <- .anovaMiTable(options, title = paste(variables, collapse = " \u273B "),
+                                      position = position, note = pointNote)
   container[[tableName]] <- marginalMeansTable
 
   marginalMeansTable$showSpecifiedColumnsOnly <- TRUE
   for(var in variables)
-    marginalMeansTable$addColumnInfo(name = var, title = var, type = "string", combine = TRUE)
+    marginalMeansTable$addColumnInfo(name = var, title = var, type = "string", combine = TRUE, mi = mi("id"))
 
-  marginalMeansTable$addColumnInfo(name="lsmean",   title = gettext("Marginal Mean"), type="number")
+  marginalMeansTable$addColumnInfo(name="lsmean",   title = gettext("Marginal Mean"), type="number", mi = mi("gen"))
 
   # analytic SEs are only available for ANOVAs, not RM anovas
-  if(inherits(model[["fit"]], "restriktor") || !is.null(model[["bootstrapSamples"]]))
-    marginalMeansTable$addColumnInfo(name="SE",     title = gettext("SE"),            type="number")
+  if(inherits(model[["fit"]], "restriktor") || bootstrap)
+    marginalMeansTable$addColumnInfo(name="SE",     title = gettext("SE"),            type="number",
+                                     mi = mi("unavailable", reason = gettext("Pooled uncertainty for restricted marginal means requires a variance procedure that accounts for the imposed constraints across imputations.")))
 
-  if(!is.null(model[["bootstrapSamples"]])) {
-    marginalMeansTable$addColumnInfo(name="lower.CL", title = gettext("Lower"),         type="number", overtitle = gettextf("%s%% CI", 100*options[["restrictedBootstrapCiLevel"]]))
-    marginalMeansTable$addColumnInfo(name="upper.CL", title = gettext("Upper"),         type="number", overtitle = gettextf("%s%% CI", 100*options[["restrictedBootstrapCiLevel"]]))
+  if(bootstrap) {
+    overtitle <- gettextf("%s%% CI", 100*options[["restrictedBootstrapCiLevel"]])
+    interval <- mi("unavailable", reason = gettext("Percentile intervals require a bootstrap procedure that combines imputation and resampling."))
+    marginalMeansTable$addColumnInfo(name="lower.CL", title = gettext("Lower"),         type="number", overtitle = overtitle, mi = interval)
+    marginalMeansTable$addColumnInfo(name="upper.CL", title = gettext("Upper"),         type="number", overtitle = overtitle, mi = interval)
 
     marginalMeansTable$addFootnote(gettextf("Estimates based on %s successful bootstrap replicates.", model[["bootstrapSamples"]]))
   }

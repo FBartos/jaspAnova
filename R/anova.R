@@ -17,5 +17,6 @@
 
 AnovaInternal <- function(jaspResults, dataset, options) {
     options$covariates <- NULL
+    options$.miParent <- miCapture(list(), option = "miPooling", enabled = isTRUE(options$miPooling))
     AncovaInternal(jaspResults, dataset, options)
 }

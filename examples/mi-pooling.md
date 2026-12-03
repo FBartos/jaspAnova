@@ -1,0 +1,42 @@
+# Multiple-imputation pooling for classical ANOVA
+
+This prototype runs the ordinary between-subjects **ANOVA** analysis once per completed dataset. Enable **Multiple-imputation pooling data** in the form, or set `miPooling = TRUE` in `Anova()`. The results contain the native tables plus hidden, unrounded pooling inputs. Reuse the same analysis form, factor coding, observation order, hypotheses and fixed weights for every imputation.
+
+From the module root, run `Rscript inst/examples/mi-anova.R` for a worked example with an unbalanced factorial design and an imputed outcome. It checks the displayed marginal means and planned contrasts against independently fitted linear models and `mice::pool.scalar()`. The example restores the dependencies in `renv.lock` and installs the checkout in a temporary library. A provisioned developer runtime can set `JASP_MI_USE_INSTALLED=true` to use its existing libraries.
+
+```r
+source("inst/examples/poolJaspResults.R")
+reference <- jaspPoolingReference(fullStructureRun)
+validateJaspPoolingDeclarations(reference)
+report <- poolJaspAnalysis(completedRuns, reference, diagnostics = TRUE)
+values <- poolJaspResults(completedRuns, reference)
+```
+
+Choose a reference run that contains the intended factor levels, model terms, contrast families and table rows. Its estimates do not contribute to the pool. The default stops on an incompatible imputation. `on_failure = "drop"` excludes the entire incompatible run, reports the reason, and uses the same retained imputations in every table. At least two must remain. Undefined statistics get a cell-specific explanation. A broken declaration affects its table. Save the reference and completed results to pool them again in a fresh session.
+
+## Classical ANOVA table coverage
+
+| Native output | What the pooled report shows |
+|---|---|
+| ANOVA, Type I, II or III | Each ordinary term supplies its signed restrictions and their covariance, checked against its native F. One restriction gives a squared Rubin t. Multiple restrictions use finite-df D1. A term whose restriction changes across fits is marked unavailable. The report identifies the pooled denominator df per term. SS, MS and displayed effect sizes summarize the completed fits descriptively. Effect-size interval endpoints cannot supply the required within-imputation uncertainty. |
+| One-way homogeneity corrections | Welch uses the large-sample D2 approximation to the completed-data Wald statistics. Brown–Forsythe inference is marked unavailable. Completed-data descriptive quantities retain their declared rules. |
+| Levene and simple main effects | Levene uses D2 on numerator df times the completed-data F, a large-sample approximation. Simple effects use the tested subset and the full model's error term, checked against the native F. |
+| Contrasts and contrast coefficients | Signed contrasts and, when supplied by emmeans, standardized effects use their respective estimates, sampling SEs and df. The weights table carries a weight only when it agrees across fits. |
+| Marginal means | Rubin estimates, total SEs and pointwise or multiplicity-adjusted intervals. Tests against zero are recomputed from the pooled estimates. Results retain their reference-grid coordinates. |
+| Standard and conditional post hoc | Pool each signed pair first. Apply each requested supported p-value or CI correction to the pooled tests within the original family, respecting the conditioning factor. A standardized effect uses its own uncertainty. |
+| Games–Howell and Dunnett | Games–Howell provides its signed difference and total SE. Its unequal-variance reference df can change across fits. Dunnett provides scalar inference where its underlying model supplies the inputs. The simultaneous Dunnett reference distribution and the Games–Howell familywise test are unavailable. |
+| Bootstrap and letter-based grouping | Parametric test columns can use their original model estimates and SEs. Bootstrap medians, bias, bootstrap SEs and BCa limits have no combined bootstrap/MI rule here. The letter display requires a complete set of pooled grouping decisions. |
+| Kruskal–Wallis and Dunn | Pool the Kruskal–Wallis chi-square statistics using D2 and report the resulting F and df. Rank effect-size points, Dunn mean ranks and rank-biserial correlations are descriptive summaries. Dunn z and p columns and rank effect-size intervals identify their missing pooling methods. |
+| Descriptives | Pool the group mean and its sampling variance, use RMS for the within-group SD, and report a common N when it exists. Average the completed-data coefficients of variation. A group with an estimate but undefined SE retains its mean. |
+| Order-restricted model comparison and relative weights | Log-likelihoods, penalties and GORIC/GORICA scores are descriptive averages over fitted datasets. Model weights and ratios require a separately defined MI evidence criterion. |
+| Order-restricted coefficient comparisons, coefficients, marginal means, restriction matrices and informative hypothesis tests | Summarize the fitted coefficient and mean estimates descriptively. Carry the common entries of the restriction matrix in the specified row order. Boundary-dependent SEs, p-values, bootstrap intervals and informative-hypothesis tests have explicit unavailability reasons. |
+
+The ANOVA hypotheses determine the rule. The regression-specific choice between a coefficient test and a nested likelihood-ratio test does not define an ANOVA term test. Keep `rules = list()` for this analysis. The ordinary, repeated-measures, Bayesian and ANCOVA forms remain independent of the classical ANOVA capture option. Plots, export columns and empty error placeholders are outside the table pooler.
+
+## Maintainer implementation
+
+The source of the copied setup is [jaspRegression at 86c5cf7](https://github.com/FBartos/jaspRegression/tree/86c5cf76d636772ef6f5fbe6d0eb4fd2bc198765). The general capture mock is in [jaspBasePoolingMock.R](../R/jaspBasePoolingMock.R). The two ANOVA adapters translate [ordinary column roles](../R/miAnovaTables.R) and [term hypotheses](../R/miAnovaOmnibus.R) into saved declarations.
+
+Start a table with `.anovaMiTable(options, ...)`. Put `mi("id")` on a stable row label, and declare the estimate, SE and df on the columns that supply them. For a second estimate in the same row, use a distinct `family` on its columns. Give each p or interval column its own `adjust` and the conditioning key in `by` when needed. Capture hidden columns only for inputs the ordinary calculation already has. For order-defined matrix rows, `table$mi(rowOrder = TRUE)` supplies a hidden row number. Explicitly mark an unsupported output with `mi("unavailable", reason = ...)`. Every populated output should appear in both a reference preflight and the rendered report, including when a particular procedure is unavailable.
+
+Run `Rscript examples/check-mi-anova.R` to exercise the public interfaces. Reference methods are documented in [mice scalar pooling](https://amices.org/mice/reference/pool.scalar.html), [mice D1](https://amices.org/mice/reference/D1.html), and [emmeans model support](https://rvlenth.github.io/emmeans/articles/models.html).

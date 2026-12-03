@@ -3,7 +3,11 @@ ANOVA
 
 ANOVA allows the user to analyze the difference between multiple group means. 
 
-### Assumptions 
+### Multiple-imputation pooling data
+
+Select this option when running the same classical ANOVA on several completed datasets. It saves the inputs for the pooling runner. The pooled report recomputes term tests, marginal means and supported pairwise comparisons across the retained fits. Each term has its own pooled denominator degrees of freedom. Descriptive averages and statistics whose pooling rule is unavailable are identified in the report.
+
+### Assumptions
 - The residuals are normally distributed for every group.
 - The independent variables are categorical, the dependent variable is continuous.
 - The variance of the dependent variable is the same for every group. This is called homogeneity of variances.

@@ -1,0 +1,60 @@
+.miOmnibusFixture <- function() {
+  set.seed(62)
+  data <- expand.grid(a = factor(letters[1:3]), b = factor(LETTERS[1:2]), id = seq_len(8L))
+  data <- data[-c(1, 2, 4, 10, 14, 25), ]
+  data$x <- rnorm(nrow(data))
+  data$y <- as.integer(data$a) + rnorm(nrow(data))
+  data$w <- runif(nrow(data), 0.1, 2)
+  data
+}
+
+.miNativeAnova <- function(fit, type) {
+  switch(type, type1 = stats::anova(fit), type2 = car::Anova(fit, type = 2L),
+         type3 = car::Anova(fit, type = 3L)[-1L, , drop = FALSE])
+}
+
+test_that("signed restrictions reproduce the native Type I, II and III omnibus tests", {
+  fit <- aov(y ~ a * b * x, .miOmnibusFixture(), weights = w, contrasts = list(a = contr.sum, b = contr.sum))
+  errorDf <- df.residual(fit)
+  errorMS <- deviance(fit) / errorDf
+  for (type in c("type1", "type2", "type3")) {
+    native <- .miNativeAnova(fit, type)
+    for (term in head(rownames(native), -1L)) {
+      q <- native[term, "Df"]
+      f <- native[term, "F value"]
+      operands <- jsonlite::fromJSON(.miAnovaSignedOperands(fit, term, type, q, f, errorDf, errorMS))
+      expect_null(operands$reason, info = paste(type, term))
+      expect_equal(drop(crossprod(operands$estimate, solve(operands$covariance, operands$estimate))), q * f)
+    }
+  }
+})
+
+test_that("simple effect covariance uses the full model error variance", {
+  data <- .miOmnibusFixture()
+  coding <- list(a = contr.sum, b = contr.sum)
+  full <- aov(y ~ a * b * x, data, weights = w, contrasts = coding)
+  simple <- aov(y ~ a * x, data, subset = b == "A", weights = w, contrasts = coding["a"])
+  errorDf <- df.residual(full)
+  errorMS <- deviance(full) / errorDf
+  for (type in c("type1", "type2", "type3")) {
+    native <- .miNativeAnova(simple, type)
+    q <- native["a", "Df"]
+    f <- native["a", "Sum Sq"] / (q * errorMS)
+    operands <- jsonlite::fromJSON(.miAnovaSignedOperands(simple, "a", type, q, f, errorDf, errorMS))
+    expect_null(operands$reason, info = type)
+    expect_equal(operands$completeDf, errorDf)
+    expect_equal(drop(crossprod(operands$estimate, solve(operands$covariance, operands$estimate))), q * f)
+  }
+})
+
+test_that("the native design-dependent restrictions change when the completed design changes", {
+  data <- .miOmnibusFixture()
+  changed <- transform(data, x = x + seq_len(nrow(data)) / 5)
+  getRestriction <- function(data, type) {
+    fit <- lm(y ~ a * b * x, data, contrasts = list(a = contr.sum, b = contr.sum))
+    .miAnovaRestriction(fit, summary(fit)$cov.unscaled, "a", type)
+  }
+  for (type in c("type1", "type2"))
+    expect_false(isTRUE(all.equal(getRestriction(data, type), getRestriction(changed, type))))
+  expect_equal(getRestriction(data, "type3"), getRestriction(changed, "type3"))
+})

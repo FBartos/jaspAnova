@@ -116,6 +116,13 @@ Form
 		source: ["fixedFactors", "randomFactors"]
 	}
 
+	CheckBox
+	{
+		name: "miPooling"
+		label: qsTr("Multiple-imputation pooling data")
+		info: qsTr("Save table inputs for pooling classical ANOVA results across completed datasets.")
+	}
+
 	Classical.Export { id: exportComponent}
 
 }

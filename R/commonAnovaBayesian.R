@@ -1525,7 +1525,8 @@ BANOVAcomputMatchedInclusion <- function(effectNames, effects.matrix, interactio
     }
   }
 
-  descriptivesTable <- createJaspTable(title = title)
+  descriptivesTable <- .anovaMiTable(options, title = title,
+                                     note = gettext("The SD is the square root of the mean completed-data variance. The coefficient of variation averages the completed-data coefficients of variation."))
   descriptivesTable$position <- 1
   descriptivesTable$dependOn(c("dependent", "fixedFactors", "betweenSubjectFactors", "descriptives",
                                "credibleInterval"))
@@ -1534,18 +1535,19 @@ BANOVAcomputMatchedInclusion <- function(effectNames, effects.matrix, interactio
   # Also adds a . in case the base64 is magically "Mean", "SD" or "N"
   fixedDot <- paste0(fixed, ".")
   for (i in seq_along(fixed))
-    descriptivesTable$addColumnInfo(name = fixedDot[i], type = "string", title = fixed[i], combine = TRUE)
+    descriptivesTable$addColumnInfo(name = fixedDot[i], type = "string", title = fixed[i], combine = TRUE, mi = mi("id"))
 
-  descriptivesTable$addColumnInfo(name = "N",               title = gettext("N"),                        type = "integer")
-  descriptivesTable$addColumnInfo(name = "Mean",            title = gettext("Mean"),                     type = "number")
-  descriptivesTable$addColumnInfo(name = "SD",              title = gettext("SD"),                       type = "number")
-  descriptivesTable$addColumnInfo(name = "SE",              title = gettext("SE"),                       type = "number")
-  descriptivesTable$addColumnInfo(name = "coefOfVariation", title = gettext("Coefficient of variation"), type = "number")
+  descriptivesTable$addColumnInfo(name = "N",               title = gettext("N"),                        type = "integer", mi = mi("n"))
+  descriptivesTable$addColumnInfo(name = "Mean",            title = gettext("Mean"),                     type = "number",  mi = mi("mean"))
+  descriptivesTable$addColumnInfo(name = "SD",              title = gettext("SD"),                       type = "number",  mi = mi("gen", pool = "rms"))
+  descriptivesTable$addColumnInfo(name = "SE",              title = gettext("SE"),                       type = "number",  mi = mi("se"))
+  descriptivesTable$addColumnInfo(name = "coefOfVariation", title = gettext("Coefficient of variation"), type = "number",  mi = mi("gen"))
 
   if (!is.null(options[["credibleInterval"]])) {
     overTitle <- gettextf("%s%% Credible Interval", format(100 * options[["credibleInterval"]], digits = 3))
-    descriptivesTable$addColumnInfo(name = "Lower", title = gettext("Lower"), type = "number", overtitle = overTitle)
-    descriptivesTable$addColumnInfo(name = "Upper", title = gettext("Upper"), type = "number", overtitle = overTitle)
+    interval <- mi("unavailable", reason = gettext("A pooled credible interval requires posterior draws that account for imputation uncertainty. These limits are quantiles of separate completed-data posteriors."))
+    descriptivesTable$addColumnInfo(name = "Lower", title = gettext("Lower"), type = "number", overtitle = overTitle, mi = interval)
+    descriptivesTable$addColumnInfo(name = "Upper", title = gettext("Upper"), type = "number", overtitle = overTitle, mi = interval)
   }
 
   descriptivesTable$showSpecifiedColumnsOnly <- TRUE

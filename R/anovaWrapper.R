@@ -136,6 +136,7 @@
 #' @param vovkSellke, Shows the maximum ratio of the likelihood of the obtained p value under H1 vs the likelihood of the obtained p value under H0. For example, if the two-sided p-value equals .05, the Vovk-Sellke MPR equals 2.46, indicating that this p-value is at most 2.46 times more likely to occur under H1 than under H0
 #'    Defaults to \code{FALSE}.
 #' @param wlsWeights, Weighted Least Squares, here the variable specifying which points have more weight and are therefore considered more informative can be selected. For this last option it is important to know the weights a priori. This option is primarily used when the errors are heteroskedastic, meaning they are not equally distributed across levels of the independent variable.
+#' @param miPooling Capture inputs for pooling classical ANOVA tables across completed datasets. Defaults to FALSE.
 #' @param ... options that are not an argument of this function: the options of an older version of the
 #'   analysis, to be used together with `version`. They are upgraded to the options of this version.
 Anova <- function(
@@ -255,6 +256,7 @@ Anova <- function(
           sumOfSquares = "type3",
           vovkSellke = FALSE,
           wlsWeights = list(types = list(), value = ""),
+          miPooling = FALSE,
           ...) {
 
    options <- mget(setdiff(names(formals(sys.function())), "..."), envir = environment(), inherits = FALSE)
