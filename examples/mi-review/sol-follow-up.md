@@ -1,0 +1,65 @@
+Reviewed `8617376f0a4e636182f2b6128e103275b36099b4` on `codex/mi-table-pooling` against `a575c82`. The original P1 D1 defect is closed. I found no new P1 defects. Three P2 issues remain: the public fit identity can miss a changed sample, older saved results can bypass fit certification, and the lockfile CI jobs skip key pooling regressions. The working tree stayed clean. I made no tracked edits or commits.
+
+## P2 findings
+
+1. **The public fit identity accepts a different sample with the same number of cases.** The producer hashes `row.names(fit$model)`. Through `jaspTools::runAnalysis()`, the hash matched the generated sequence `1:n` even though the input had distinct case names. A full reference accepted both a reversal of those named rows and a run where one case was replaced by a duplicate of another. The latter can change the sample and the estimates entering the pool. The regression test changes the sample size, which exercises the count check. Carry stable case IDs through the public runner, or require callers to supply them when they need sample certification. Evidence from `public-edges.R`, lines 32 and 55–74, and `public-edges.log`, lines 41–44. Source at `R/ancova.R:61`, `inst/examples/jaspPoolingInputs.R:180`, `tests/testthat/test-mi-anova-identity.R:41`, and `examples/mi-pooling.md:17`.
+
+2. **Saved version-3 results without fit identity can still pool different outcomes.** The reader accepts version 3 with an optional `.miFitIdentity`. When every retained result and the reference lack that field, both fit checks are bypassed. I reproduced this with the older metadata shape and an omnibus declaration error. Runs for `score` and `other` pooled the descriptive table under both `error` and `drop`. The same outcome mismatch with current metadata was rejected or audited and dropped as expected. Require fit identity for certified ANOVA pooling and give older captures an explicit recapture message. Evidence from `public-edges.R`, lines 76–101, and `public-edges.log`, lines 45–47. Source at `R/jaspBasePoolingMock.R:69`, `inst/examples/jaspPoolingInputs.R:98`, `:134`, `:180`, `:368`, and `:436`. The old producer at `a575c82:R/jaspBasePoolingMock.R:79` emitted the version-3 declarations without fit identity.
+
+3. **The lockfile CI jobs can pass while skipping the central MI regressions.** The reusable workflow runs the native lockfile jobs on three operating systems. Its lockfile setup adds `jaspTools` separately and does not restore the MI overlay. In a local library with `mice` and `mitml` hidden, testthat skipped all three identity tests, all three pooling procedure tests, and the ordinal pooling test. The latest-package job is allowed to fail. Install the two test dependencies in a required CI job while keeping them outside the release lock. Evidence from `lockfile-without-extras.log`, lines 11–46, `.github/workflows/unittests.yml:26`, `DESCRIPTION:38`, `inst/examples/mi-dependencies.json:181`, and `tests/testthat/test-mi-anova-pooling.R:42`. [Reusable workflow](https://github.com/jasp-stats/jasp-actions/blob/v1/.github/workflows/unittests.yml#L47-L75), [lockfile setup](https://github.com/jasp-stats/jasp-actions/blob/master/setup-r-test-env/action.yml#L345-L367).
+
+## Closure of the original findings
+
+| Finding | Verdict and evidence |
+|---|---|
+| **Finite-df D1 at small imputation counts** | **Closed.** In a public three-group fixture, \(m=2,3,4\) retained F values of 59.356, 56.429, and 52.763 with numerator df 2. Denominator df, p, and VS-MPR were unavailable, with the reason carried into the report. The first two hit \(q(m-1)\le4\). The fourth imputation took the calculation above that boundary and exercised the unusable denominator-df branch. `inst/examples/jaspPoolingRules.R:166`, `inst/examples/jaspAnovaOmnibusRules.R:39`, `examples/check-mi-anova.R:41`, `public-edges.log:48`. |
+| **Aliased coefficients and estimable Type I/II terms** | **Closed under the agreed full-rank contract.** The registry checks the full coefficient vector and the matching finite, positive SEs. An empty-cell Type I analysis produced finite ordinary F statistics and returned a capture `validationError`. Both pooling interfaces surfaced the coefficient error by default and retained runs 1 and 3 under `drop`. Pooling estimable subspaces remains an extension. `R/jaspBasePoolingMock.R:35`, `inst/examples/jaspPoolingInputs.R:312`, `tests/testthat/test-mi-anova-omnibus.R:16`, `examples/mi-pooling.md:21`, `public-edges.log:38`. |
+| **Outcome, fitted design, WLS weights, and smaller references** | **Closed for current metadata, with the sample certification gap above.** The fitted response, terms, coefficient coordinates, coding, and weighting variable are recorded independently of the omnibus declaration. The tests cover both public interfaces and both failure modes. A full reference rejects or drops incompatible weights. A smaller reference allows compatible larger runs and requires a full reference when the retained fits disagree on sample or weights. `R/miAnovaOmnibus.R:82`, `R/ancova.R:59`, `inst/examples/jaspPoolingInputs.R:78`, `:132`, and `tests/testthat/test-mi-anova-identity.R:25`, `:69`. |
+| **Levene and rank grouping changes** | **Closed.** Occupied cells and group levels are rule inputs. A grouping change makes the relevant D2 result unavailable while both imputations stay in the pool and the healthy ANOVA remains finite. A missing required table row still invokes the shared selection policy. `R/ancova.R:1465`, `:1849`, `inst/examples/jaspAnovaOmnibusRules.R:45`, `tests/testthat/test-mi-anova-identity.R:92`, `:120`, and `examples/mi-pooling.md:40`. |
+| **Opposite restrictions under one display label** | **Closed for current captures.** The signature includes the fitted coefficient basis, constraints, right-hand sides, and equality count. The regression reverses inequalities under identical labels with the matrix hidden. The affected restriction tables report errors, while descriptives still pool. `R/commonOrdinalRestrictions.R:138`, `:444`, `inst/examples/jaspPoolingInputs.R:272`, and `tests/testthat/test-mi-ordinal-pooling.R:114`. |
+| **Post hoc labels, families, and low-df Tukey** | **Closed.** Visible endpoints and hidden keys come from the signed contrast grid. Tests exercise labels containing ` - ` and conditional strata. Holm is checked within strata, Tukey and Scheffé use the declared family dimensions, and the two-mean Tukey case uses the pooled t reference at df 0.5. `R/ancova.R:1009`, `inst/examples/jaspAnovaScalarRules.R:45`, `tests/testthat/test-mi-anova-posthoc.R:1`, `tests/testthat/test-mi-anova-pooling.R:110`, and `tests/testthat/test-mi-anova-scalar.R:4`. |
+| **Notes, stars, diagnostics, and bootstrap callbacks** | **Closed in the exercised tables.** The pooled report identifies CI corrections and marginalization, restores the VS-MPR explanation, and computes stars from pooled adjusted p-values. The bootstrap callbacks produce usable completed-data tables. Their pooled reports retain model-based tests and explain the unavailable BCa limits. The public probe confirmed the model-estimate labels in both bootstrap diagnostic companions and `F (D2)` in the rank table. `R/ancova.R:1002`, `:1065`, `:1570`, `R/miAnovaTables.R:50`, `:94`, `inst/examples/renderPooledJasp.R:164`, `:301`, `:374`, `examples/check-mi-anova.R:135`, `tests/testthat/test-mi-anova-pooling.R:151`, and `public-edges.log:52`. |
+
+## Release and verification
+
+- **Release dependency isolation is closed.** `HEAD:renv.lock` and `6701a62f:renv.lock` have the same Git blob, `3c846bd984d9e1eb1540c3a54efd25f333d3efd3`. The example merges its overlay at setup, and the supplied native smoke test passed with the release-pinned `jaspBase` 0.20.5. The supplied locked public matrix passed with `restriktor` 0.6-50. `renv.lock:4321`, `:7180`, `inst/examples/mi-setup.R:12`, `anova-port/native-jasp-base-smoke.log:7`, and `cache/mi-review/round1/native-matrix-locked.log:634`.
+- **The exact example restore has one remaining discrepancy.** At the reviewed SHA the overlay pins `vroom` 1.6.7. The supplied empty-library run completed the worked example but linked `vroom` 1.7.1 and failed its version assertion. A companion run with the overlay pin changed to 1.7.1 passed the exact-pin check. The installed-runtime example is verified. The exact overlay at the reviewed SHA still needs a successful version check. `inst/examples/mi-dependencies.json:337`, `inst/examples/mi-setup.R:18`, `inst/examples/mi-anova.R:80`, `anova-port/check-fresh-example-overlay.R:19`, `anova-port/fresh-example-overlay-elevated.log:52`, `:464`, and `anova-port/fresh-example-overlay-pinned.log:460`.
+- **Ordinary parity is supported by the exercised fixtures.** The supplied public matrix compares visible capture-off and capture-on ANOVA tables. I also checked that the supplied baseline and port RDS snapshots were byte-identical for ordinary ANCOVA and repeated measures, and for ordinary order restrictions. Delimiter-safe labels and the shared missing-p significance fix are intentional ordinary-output changes. `examples/check-mi-anova.R:51`, `anova-port/verify-ordinary.R:4`, `R/ancova.R:1009`, `R/commonAnovaFreq.R:408`, and `tests/testthat/test-mi-anova-pooling.R:174`.
+- **Local routine coverage passed.** All six MI files passed, with **463 expectations and zero skips**, on Windows R 4.5.2 with `restriktor` 0.6-50. The tests compare the pooled results with `mice` and `mitml`, and exercise conditional families and bootstrap outputs. I reused the supplied restore, public matrix, and baseline evidence. Desktop and inferential calibration were outside this run. `routine.log:20`, `:38`, `:70`, `tests/testthat/test-mi-anova-pooling.R:61`, `:78`, `:110`, and `:151`.
+
+## Remaining scientific limitations
+
+Type I and II restrictions can change with imputed cell counts, and rank-deficient estimable-subspace pooling remains unimplemented. Welch and Levene use large-sample D2 approximations. The report retains negative D2 F values with \(p=1\). Tukey and Scheffé apply their reference formulas with comparison-specific pooled df, so the numerical checks establish formula agreement and family membership. Simultaneous coverage remains unverified. `examples/mi-pooling.md:21`, `:25`, `:40`, and `:44`.
+
+The coverage guide identifies the missing procedures for Brown–Forsythe, simultaneous Games–Howell and Dunnett, Dunn inference, omnibus and rank effect-size intervals, pooled bootstrap uncertainty and letter displays, and order-restricted uncertainty, informative tests, and model weights. Supported point summaries retain their declared descriptive interpretation. `examples/mi-pooling.md:23`.
+
+## Commands run
+
+I used `git rev-parse HEAD`, `git log --oneline a575c82..HEAD`, `git diff --stat a575c82..HEAD`, `git diff --check a575c82..HEAD`, and `git status --short --branch` to establish and verify the review scope. I inspected the cited source and tests with path-filtered `git diff a575c82..HEAD -- <paths>`, `rg -n`, and numbered `Get-Content` reads. I used `git show a575c82:R/jaspBasePoolingMock.R` to check the earlier metadata and `git rev-parse HEAD:renv.lock 6701a62f:renv.lock` to compare the release locks.
+
+The targeted R commands ran from the module root. The scripts and logs are under `cache/mi-review/round2/probes-codex`.
+
+```powershell
+$probe = (Resolve-Path 'cache/mi-review/round2/probes-codex').Path
+$evidence = 'C:/Users/fbart/.codex/worktrees/mi-table-mock/jaspRegression/cache/anova-port'
+$env:JASP_MI_USE_INSTALLED = 'true'
+$env:R_LIBS = "$evidence/restore-library/windows/R-4.5/x86_64-w64-mingw32"
+$env:TMPDIR = $env:TMP = $env:TEMP = $probe
+
+& $env:JASP_RSCRIPT --version
+& $env:JASP_RSCRIPT "$probe/routine.R" *> "$probe/routine.log"
+& $env:JASP_RSCRIPT "$probe/public-edges.R" *> "$probe/public-edges.log"
+
+$native = Join-Path $probe native-without-extras
+New-Item -ItemType Directory -Force -Path $native | Out-Null
+Get-ChildItem -LiteralPath $env:R_LIBS -Directory |
+  Where-Object { $_.Name -notin @('mice', 'mitml') } |
+  ForEach-Object {
+    New-Item -ItemType Junction -Path (Join-Path $native $_.Name) -Target $_.FullName |
+      Out-Null
+  }
+$env:JASP_MI_REVIEW_NATIVE_LIB = $env:R_LIBS = $native
+& $env:JASP_RSCRIPT "$probe/lockfile-without-extras.R" *> "$probe/lockfile-without-extras.log"
+```
+
+For the reused evidence, I read the cited logs with `rg -n` and `Get-Content`, used `git -C "$evidence/jaspAnova" rev-parse HEAD` and `git -C "$evidence/jaspAnova" diff --cached -- inst/examples/mi-dependencies.json` to distinguish the overlay configurations, and ran `Get-FileHash` on `ordinary-baseline.rds`, `ordinary-port.rds`, `restrictions-baseline.rds`, and `restrictions-ordinary.rds`. For CI, I retrieved the reusable workflow and its setup action with `Invoke-WebRequest` and inspected the lockfile and latest-package branches.

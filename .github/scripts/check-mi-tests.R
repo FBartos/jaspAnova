@@ -8,3 +8,4 @@ results <- testthat::test_dir("tests/testthat", filter = "^mi-", reporter = "sum
 summary <- as.data.frame(results)
 if (!nrow(summary) || any(summary$skipped))
   stop("The MI test suite must run without skipped tests.", call. = FALSE)
+cat(sum(summary$passed), "expectations passed across", nrow(summary), "MI test cases; zero skips.\n")
