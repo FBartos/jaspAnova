@@ -12,7 +12,7 @@
   table
 }
 
-.miAnovaPlan <- function(annotations, invisibleFields, family, rowOrder, settings) {
+.miAnnotatedTablePlan <- function(annotations, invisibleFields, family, rowOrder, settings) {
   fields <- names(annotations)
   if (anyDuplicated(fields) || any(!nzchar(fields))) .miDeclarationError("Pooling columns need distinct names.")
   roles <- vapply(annotations, `[[`, "", "stat")
@@ -27,7 +27,7 @@
   carry <- as.list(setNames(keys, keys))
   recipes <- list()
   if (any(roles %in% c("F", "chisq")))
-    recipes <- .miAnovaOmnibusRecipes(annotations, keys, carry, labels)
+    recipes <- .miTestRecipes(annotations, keys, carry, labels)
 
   # A sample mean and a model-based estimate use the same total variance.
   # Group counts may vary when the imputed variable is a grouping factor.

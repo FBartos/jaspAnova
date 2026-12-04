@@ -1,6 +1,8 @@
+.miAnovaEffectIntervalReason <- "A pooled effect-size interval requires a within-imputation uncertainty measure on a common scale. This table supplies completed-data bounds."
+
 # Turn table roles and the result objects supplied by the analysis into the
 # minimum row inputs for the existing pooler. Only capture calls this adapter.
-.miCaptureTableInputs <- function(annotations, settings, attachments, data, n, batch) {
+.miCaptureTableInputs <- function(annotations, settings, attachments, data, n, batch, models = NULL) {
   primary <- if (is.null(settings$family)) "estimates" else settings$family
   roles <- vapply(annotations, `[[`, "", "stat")
   families <- vapply(annotations, function(a) if (is.null(a$family)) primary else a$family, "")
@@ -14,13 +16,13 @@
     annotations[[field]] <<- annotation
   }
 
-  omnibus <- attachments$omnibus
+  omnibus <- .miCaptureTests(attachments$tests, annotations, data, n, batch, models)
   if (length(omnibus)) {
     fields <- c(groups = "omnibusGroups", operands = "omnibusOperands", type = "omnibusType",
                 block = "id", term = "id", row = "omnibusRow")
     for (key in names(omnibus)) {
       field <- paste0(".miOmnibus", toupper(substr(key, 1L, 1L)), substring(key, 2L))
-      bind(field, omnibus[[key]], mi(fields[[key]]))
+      bind(field, omnibus[[key]], mi(fields[[key]], test = attr(omnibus, "ssType")))
     }
   }
   comparisons <- attachments$comparisons
@@ -82,6 +84,11 @@
       df <- source[["df"]]
       if (!secondary && is.null(df)) {
         df <- attachments$df
+        if (inherits(df, "miModelReference")) {
+          model <- models[[as.character(df)]]
+          if (is.null(model)) .miDeclarationError("Unknown registered model for complete-data df.")
+          df <- model$df
+        }
         if (is.null(df)) df <- if (batch) vapply(data, function(row) {
           if (is.null(row[["df"]])) NA_real_ else as.double(row[["df"]])
         }, 0) else data[["df"]]

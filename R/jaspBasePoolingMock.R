@@ -85,9 +85,12 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
         private$markTable()
       }
     },
+    usesTestInputs = function() {
+      !is.null(private$anova) || !is.null(private$attachments$tests) || !is.null(private$attachments$df)
+    },
     compile = function(annotations = private$annotations, invisibleFields = private$invisibleFields) {
-      if (!is.null(private$anova)) {
-        return(.miAnovaPlan(annotations, invisibleFields, private$contrasts, private$rowOrder, private$anova))
+      if (private$usesTestInputs()) {
+        return(.miAnnotatedTablePlan(annotations, invisibleFields, private$contrasts, private$rowOrder, private$anova))
       }
       roles <- .miColumnRoles(private$annotations)
       if ("model" %in% roles) {
@@ -114,10 +117,10 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
           annotations <- private$annotations
           invisibleFields <- private$invisibleFields
           inputs <- list()
-          if (!is.null(private$anova)) {
+          if (private$usesTestInputs()) {
             batch <- !replace && !is.data.frame(data) && is.list(data) && any(lengths(data) > 1L)
             n <- if (is.data.frame(data)) nrow(data) else if (replace) max(lengths(data)) else if (batch) length(data) else 1L
-            capture <- .miCaptureTableInputs(annotations, private$anova, private$attachments, data, n, batch)
+            capture <- .miCaptureTableInputs(annotations, private$anova, private$attachments, data, n, batch, private$models)
             annotations <- capture$annotations
             inputs <- capture$inputs
             invisibleFields <- union(invisibleFields, names(inputs))
@@ -191,7 +194,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       invisible(NULL)
     },
     mi = function(family = NULL, adjust = "none", null = 0, scaledCrossproduct = NULL, rowOrder = FALSE, note = NULL,
-                  source = NULL, comparisons = NULL, df = NULL, omnibus = NULL,
+                  source = NULL, comparisons = NULL, df = NULL, tests = NULL,
                   test = NULL, unavailable = NULL, stars = FALSE) {
       if (!private$capture) return(invisible(NULL))
       if (!is.null(private$anova)) {
@@ -208,7 +211,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       }
       if (!missing(comparisons)) private$attachments$comparisons <- comparisons
       if (!missing(df)) private$attachments$df <- df
-      if (!missing(omnibus)) private$attachments$omnibus <- omnibus
+      if (!missing(tests)) private$attachments$tests <- tests
       if (!is.null(note) && private$capture && !is.null(private$anova))
         private$anova$note <- paste(unique(c(private$anova$note, as.character(note))), collapse = " ")
       if (rowOrder) private$rowOrder <- TRUE

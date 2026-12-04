@@ -93,7 +93,7 @@ poolJaspResults <- function(results, reference, conf.level = NULL, on_failure = 
           # D2 has a chi-square limit when the complete-data statistics agree.
           if (statistic == "df2" && job$rule %in% c("likelihoodD2", "anovaLeveneD2", "anovaRankD2", "anovaWelchD2") &&
               identical(value, Inf)) next
-          if (statistic == "vs" && job$rule %in% c("anovaSigned", "anovaLeveneD2", "anovaWelchD2") && identical(value, Inf)) next
+          if (statistic == "vs" && job$rule %in% c("waldTest", "anovaLeveneD2", "anovaWelchD2") && identical(value, Inf)) next
           if (is.numeric(value) && !is.finite(value) &&
               !(isTRUE(rule$allowMissing) && is.na(value) && !is.nan(value)))
             .jaspUndefined("The pooled ", statistic, " is outside the numerical range.")
@@ -190,6 +190,6 @@ poolJaspResults <- function(results, reference, conf.level = NULL, on_failure = 
     }
   }
   for (file in c("jaspPoolingInputs.R", "jaspPoolingRules.R", "jaspAnovaScalarRules.R",
-                 "jaspAnovaOmnibusRules.R", "renderPooledJasp.R"))
+                 "jaspTestPoolingRules.R", "renderPooledJasp.R"))
     sys.source(file.path(directory, file), envir = target)
 })(environment())

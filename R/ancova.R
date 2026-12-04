@@ -568,7 +568,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   anovaTable$addColumnInfo(title = gettext("Sum of Squares"), name = "Sum Sq",  type = "number", mi = mi("gen"))
   anovaTable$addColumnInfo(title = gettext("df"),             name = "Df",      type = dfType,   mi = mi("df1"))
   anovaTable$addColumnInfo(title = gettext("Mean Square"),    name = "Mean Sq", type = "number", mi = mi("gen"))
-  anovaTable$addColumnInfo(title = gettext("F"),              name = "F value", type = "number", mi = mi("F", test = options$sumOfSquares))
+  anovaTable$addColumnInfo(title = gettext("F"),              name = "F value", type = "number", mi = mi("F"))
   anovaTable$addColumnInfo(title = gettext("p"),              name = "Pr(>F)",  type = "pvalue", mi = mi("p"))
 
   if (options$vovkSellke) {
@@ -651,7 +651,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   model <- anovaContainer[["anovaResult"]]$object
   anovaRows <- model[setdiff(names(model), c("emptyCellFootnote", "welchFootnote"))]
-  anovaTable$mi(omnibus = .miAnovaTermTests(anovaRows, anovaContainer[["model"]]$object, options$sumOfSquares))
+  anovaTable$mi(tests = .anovaTableTests(anovaRows, "anova", options$sumOfSquares))
   anovaTable$setData(do.call(rbind, anovaRows))
 
   if (!is.null(model[["emptyCellFootnote"]]))
@@ -1361,7 +1361,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   leveneTable <- createJaspTable(title = gettext("Test for Equality of Variances (Levene's)")) |> .withMiMock(options)
   leveneTable$mi(rowOrder = TRUE)
 
-  leveneTable$addColumnInfo(name="F",   title=gettext("F"),   type="number", mi = mi("F"))
+  leveneTable$addColumnInfo(name="F",   title=gettext("F"),   type="number", mi = mi("F", test = "levene"))
   leveneTable$addColumnInfo(name="df1", title=gettext("df1"), type="number", mi = mi("df1"))
   leveneTable$addColumnInfo(name="df2", title=gettext("df2"), type="number", mi = mi("df2"))
   leveneTable$addColumnInfo(name="p",   title=gettext("p"),   type="pvalue", mi = mi("p"))
@@ -1394,7 +1394,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   leveneRows <- data.frame(F = leveneResult$`F value`[1], df1 = leveneResult$Df[1], df2 = leveneResult$Df[2],
                           p = leveneResult$`Pr(>F)`[1], vovkSellke = VovkSellkeMPR(leveneResult$`Pr(>F)`[1]))
-  leveneTable$mi(omnibus = .miLeveneGroups(dataset[.v(options$fixedFactors)]))
+  leveneTable$mi(tests = .miLeveneGroups(dataset[.v(options$fixedFactors)]))
   leveneTable$setData(leveneRows)
 
   return()
@@ -1584,7 +1584,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   simpleEffectsTable$addColumnInfo(name = "Sum Sq",  type = "number",  title = gettext("Sum of Squares"), mi = mi("gen"))
   simpleEffectsTable$addColumnInfo(name = "Df",      type = "integer", title = gettext("df"),             mi = mi("df1"))
   simpleEffectsTable$addColumnInfo(name = "Mean Sq", type = "number",  title = gettext("Mean Square"),    mi = mi("gen"))
-  simpleEffectsTable$addColumnInfo(name = "F value", type = "number",  title = gettext("F"),              mi = mi("F", test = options$sumOfSquares))
+  simpleEffectsTable$addColumnInfo(name = "F value", type = "number",  title = gettext("F"),              mi = mi("F"))
   simpleEffectsTable$addColumnInfo(name = "Pr(>F)",  type = "pvalue",  title = gettext("p"),              mi = mi("p"))
 
   .addSimpleEffectSizeColumns(simpleEffectsTable, options)
@@ -1676,8 +1676,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                                                                 fullAnovaDf, options))
   }
 
-  simpleEffectsTable$mi(omnibus = .miSimpleEffectTests(simpleFits, simpleEffectResult,
-    simpleMainEffectFactorBase64, options$sumOfSquares, fullAnovaDf, fullAnovaMS))
+  simpleEffectsTable$mi(tests = termTests(simpleFits, rep(simpleMainEffectFactorBase64, nrow(simpleEffectResult)),
+    options$sumOfSquares, errorDf = fullAnovaDf, errorMS = fullAnovaMS))
   simpleEffectsTable$setData(simpleEffectResult)
 
   return()
@@ -1697,7 +1697,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   anovaContainer[["kruskalContainer"]][["kruskalTable"]] <- kruskalTable
 
   kruskalTable$addColumnInfo(name = "factor",    title=gettext("Factor"),    type = "string", mi = mi("id"))
-  kruskalTable$addColumnInfo(name = "statistic", title=gettext("Statistic"), type = "number", mi = mi("chisq"))
+  kruskalTable$addColumnInfo(name = "statistic", title=gettext("Statistic"), type = "number", mi = mi("chisq", test = "kruskal"))
   kruskalTable$addColumnInfo(name = "df",        title=gettext("df"),        type = "integer", mi = mi("df1"))
   kruskalTable$addColumnInfo(name = "p",         title=gettext("p"),         type = "pvalue", mi = mi("p"))
 
@@ -1755,7 +1755,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                   etaSqr = sapply(kruskalEtaList, function(x) x$rank_eta_squared),
                                   lowerEtaCI = sapply(kruskalEtaList, function(x) x$CI_low),
                                   upperEtaCI = sapply(kruskalEtaList, function(x) x$CI_high))
-  kruskalTable$mi(omnibus = .miRankGroups(dataset, options$dependent, names(kruskalResultsList)))
+  kruskalTable$mi(tests = .miRankGroups(dataset, options$dependent, names(kruskalResultsList)))
   kruskalTable$setData(kruskalRows)
 
   if (options$postHocTypeDunn)

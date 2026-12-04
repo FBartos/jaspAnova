@@ -57,7 +57,7 @@ test_that("signed restrictions reproduce the native Type I, II and III omnibus t
     for (term in head(rownames(native), -1L)) {
       q <- native[term, "Df"]
       f <- native[term, "F value"]
-      operands <- jsonlite::fromJSON(jaspAnova:::.miAnovaSignedOperands(fit, term, type, q, f, errorDf, errorMS))
+      operands <- jaspAnova:::.miWaldInputs(jaspAnova:::termTests(fit, term, type)[[1L]], list(), f, q)
       expect_null(operands$reason, info = paste(type, term))
       expect_equal(drop(crossprod(operands$estimate, solve(operands$covariance, operands$estimate))), q * f)
     }
@@ -75,7 +75,7 @@ test_that("simple effect covariance uses the full model error variance", {
     native <- .miNativeAnova(simple, type)
     q <- native["a", "Df"]
     f <- native["a", "Sum Sq"] / (q * errorMS)
-    operands <- jsonlite::fromJSON(jaspAnova:::.miAnovaSignedOperands(simple, "a", type, q, f, errorDf, errorMS))
+    operands <- jaspAnova:::.miWaldInputs(jaspAnova:::termTests(list(simple), "a", type, errorDf, errorMS)[[1L]], list(), f, q)
     expect_null(operands$reason, info = type)
     expect_equal(operands$completeDf, errorDf)
     expect_equal(drop(crossprod(operands$estimate, solve(operands$covariance, operands$estimate))), q * f)
@@ -87,7 +87,7 @@ test_that("the native design-dependent restrictions change when the completed de
   changed <- transform(data, x = x + seq_len(nrow(data)) / 5)
   getRestriction <- function(data, type) {
     fit <- lm(y ~ a * b * x, data, contrasts = list(a = contr.sum, b = contr.sum))
-    jaspAnova:::.miAnovaRestriction(fit, summary(fit)$cov.unscaled, "a", type)
+    jaspAnova:::.miLmRestriction(fit, summary(fit)$cov.unscaled, "a", type)
   }
   for (type in c("type1", "type2"))
     expect_false(isTRUE(all.equal(getRestriction(data, type), getRestriction(changed, type))))

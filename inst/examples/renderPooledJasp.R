@@ -363,7 +363,7 @@
   for (id in names(jobs)) {
     job <- jobs[[id]]
     scalar <- job$rule %in% c("rubinScalar", "sampleMean", "anovaScalar")
-    omnibusDf <- job$rule %in% c("anovaSigned", "anovaRankD2", "anovaWelchD2")
+    omnibusDf <- job$rule %in% c("waldTest", "anovaRankD2", "anovaWelchD2")
     if (!diagnostics && !scalar && !omnibusDf) next
     binding <- bindings[[id]]
     main <- binding$targets[[1L]]
@@ -377,7 +377,7 @@
     quantity <- switch(job$rule,
       sampleMean =, anovaScalar =, rubinScalar = if ("estimate" %in% statistics) titles[match("estimate", statistics)]
                                                 else gettext("Model estimate used for the parametric test"),
-      anovaSigned =, anovaRankD2 =, anovaLeveneD2 =, anovaWelchD2 =, jointZero =, likelihoodD2 =
+      waldTest =, anovaRankD2 =, anovaLeveneD2 =, anovaWelchD2 =, jointZero =, likelihoodD2 =
         if ("F" %in% statistics) titles[match("F", statistics)] else .escapeJaspPoolingText(id),
       paste(titles, collapse = " / ")
     )
@@ -440,7 +440,7 @@
     for (key in intersect(names(labels), used))
       fields[[length(fields) + 1L]] <- c(field(key, labels[[key]], "number"), overTitle = group, format = "sf:4")
   }
-  list(title = paste(title, "— Pooling diagnostics"), status = "complete",
+  list(title = paste(title, "â€” Pooling diagnostics"), status = "complete",
        schema = list(fields = fields), data = rows, casesAcrossColumns = FALSE)
 }
 
@@ -465,7 +465,7 @@
 .jaspPoolingLegend <- list(
   derivedRatio = list(symbol = "&thinsp;<sup>\u00f7</sup>", label = "Ratio of pooled values"),
   RubinVariance = list(symbol = "&thinsp;<sup>V</sup>", label = "Rubin total variance for an estimate and its sampling SE"),
-  previousDifference = list(symbol = "&thinsp;<sup>Δ</sup>", label = "Difference between pooled model values"),
+  previousDifference = list(symbol = "&thinsp;<sup>Î”</sup>", label = "Difference between pooled model values"),
   combinedDesign = list(symbol = "&thinsp;<sup>G</sup>", label = "Decomposition of the average normalized design cross-product"),
   D1 = list(symbol = "\u2020", label = "D1 pooled Wald test"),
   D2 = list(symbol = "\u2021", label = "D2 pooled likelihood-ratio statistics"),
@@ -478,7 +478,7 @@
   meanPoint = list(symbol = "&thinsp;<sup>M</sup>", label = "Arithmetic mean of completed-data values"),
   rmsPoint = list(symbol = "&thinsp;<sup>V</sup>", label = "Root mean square across imputations"),
   commonValue = list(symbol = "&thinsp;<sup>C</sup>", label = "Common value across all imputations"),
-  coefficientCovariance = list(symbol = "&thinsp;<sup>Vβ</sup>", label = "Total coefficient covariance under Rubin's rules")
+  coefficientCovariance = list(symbol = "&thinsp;<sup>VÎ²</sup>", label = "Total coefficient covariance under Rubin's rules")
 )
 
 .jaspPoolingMethod <- function(job, values, row) {

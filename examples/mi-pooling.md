@@ -51,7 +51,7 @@ SS and MS both use the arithmetic mean across the retained completed fits. For a
 
 D2 uses the untruncated statistic from mitml. With large variation between imputations the resulting F can be negative and its reported p-value is 1. Standard Tukey and Scheffé corrections use the reference formulas with pooled t statistics and row-specific df. These are approximations to simultaneous inference.
 
-The source of the copied setup is [jaspRegression at 86c5cf7](https://github.com/FBartos/jaspRegression/tree/86c5cf76d636772ef6f5fbe6d0eb4fd2bc198765). The general capture mock is in [jaspBasePoolingMock.R](../R/jaspBasePoolingMock.R). It keeps the common regression rule implementations together for the future jaspBase port. The mock bridge extends only the annotated native tables. The two ANOVA adapters translate [ordinary column roles](../R/miAnovaTables.R) and [term hypotheses](../R/miAnovaOmnibus.R) into saved declarations.
+The source of the copied setup is [jaspRegression at 86c5cf7](https://github.com/FBartos/jaspRegression/tree/86c5cf76d636772ef6f5fbe6d0eb4fd2bc198765). The general capture mock is in [jaspBasePoolingMock.R](../R/jaspBasePoolingMock.R). It keeps the common regression rule implementations together for the future jaspBase port. The mock bridge extends only the annotated native tables. The [ANOVA layout adapter](../R/miAnovaOmnibus.R) identifies the rows of the native table. The [shared hypothesis interface](../R/miHypothesisTests.R), [linear-model restriction adapter](../R/miLmTermTests.R), [column mapping](../R/miTestRecipes.R) and [pooling rules](../inst/examples/jaspTestPoolingRules.R) belong in the future jaspBase port.
 
 Use the native `createJaspTable()` with its ordinary arguments. In this prototype, pipe the result through `.withMiMock(options)` before declaring columns. The pipe can be removed when jaspBase implements the MI API. Attach pooling settings, such as significance stars, with `table$mi()`. Put `mi("id")` on a stable row label. Most analysis changes are ordinary column declarations such as `mi("coef")`, `mi("se")`, `mi("df")` and `mi("p", adjust = correction)`. Use `mi("gen")` when the column should report the arithmetic mean of the completed-data values, as for sums of squares or descriptive restricted-model estimates. Use `pool = "rms"` for within-fit SD and `pool = "common"` for displayed fixed contrast weights. When the statistic is a ratio of two displayed pooled quantities, declare the relationship directly, e.g. `mi("derived", operation = "ratio", from = c("SD", "Mean"))`.
 
@@ -63,7 +63,7 @@ Pass additional information only at the point where the analysis has it. The [ca
 | `table$mi(source = effectSizeResult, family = "cohenD")` alongside visible Cohen's d columns | Uses the sampling SE and df of the standardized effect. Visible ordinary estimates and SEs already feed their own family. |
 | `mi("bootstrap")` on the existing bootstrap bias column, and `table$mi(source = marginalResult)` before replacing model estimates with bootstrap summaries when the original test is displayed | Preserves the model inputs for those tests. The adapter explains why the bootstrap median, SE, bias and BCa interval cannot be combined with these rules. An ordinary unshown df already present in the result is captured automatically. |
 | `table$mi(comparisons = pairwise)` and the method on each p or interval column | Matches the signed pairs, reads the conditioning variables, Tukey family size or Scheffé rank from the emmeans result, and applies the appropriate adjustment after pooling. Missing correction inputs affect the corresponding columns. |
-| The fitted term or subset models and the native hypothesis via `table$mi(omnibus = ...)` | The ANOVA adapter constructs the signed restrictions and covariance for the native test and checks them against its F. General table parsing cannot recover that hypothesis from F and p alone. |
+| The fitted term or subset models and the native hypothesis via `table$mi(tests = ...)` | The ANOVA adapter constructs the signed restrictions and covariance for the native test and checks them against its F. General table parsing cannot recover that hypothesis from F and p alone. |
 
 For order-defined matrix rows, `table$mi(rowOrder = TRUE)` supplies an ordered key. Mark an analysis-specific unsupported quantity with `mi("unavailable", reason = ...)`. Every populated table should appear in both a reference preflight and the rendered report.
 
@@ -72,11 +72,24 @@ For order-defined matrix rows, `table$mi(rowOrder = TRUE)` supplies an ordered k
 | Function | What the analysis supplies |
 |---|---|
 | `registerMiModel(parent, "anova", fit)` | The ordinary fitted model, once per run, including for weighted ANOVA. |
-| `.miAnovaTermTests()` | The ANOVA result blocks, fit and sums-of-squares type. Internally, `.miAnovaRestriction()` builds the tested coefficient combination and `.miAnovaSignedOperands()` computes its estimate and covariance and checks the native F. |
-| `.miSimpleEffectTests()` | The subset fits, rows, focal term, sums-of-squares type, and the full model’s residual mean square and df. It uses the same restriction and covariance helpers. |
+| `.anovaTableTests(anovaRows, "anova", type)` | Maps the native result blocks to term tests, corrections and residual rows in table order. |
+| `termTests(model, terms, type)` | For a registered model, supply its ID and the fitted term names. For simple effects supply the ordered subset fits and the full test's `errorDf` and `errorMS`. The adapter reproduces the native term restriction for Type I, II or III. |
 | `.miLeveneGroups()` and `.miRankGroups()` | The groups used by Levene’s test and the observed factor levels used by each Kruskal–Wallis test. These helpers identify what was tested. The runner combines the statistics. |
 
 Ordinary contrasts and marginal means use the shared scalar rules. For example, `mi("coef", family = "cohenD")`, `mi("se", family = "cohenD")` and `mi("df", family = "cohenD")` bind three visible columns to a single estimate. When the native table only displays d and its interval, pass `table$mi(source = effectSizeResult, family = "cohenD")` to supply its SE and df.
+
+### A joint test in another analysis
+
+Annotate the ordinary row ID and the F and p columns. Annotate numerator and denominator df when displayed. Attach one hypothesis per row just before the corresponding `setData()` or `addRows()`. A named list of hypotheses must match the single ID column in order. For compound IDs, supply the hypotheses in the same order as the native rows.
+
+```r
+tab$mi(tests = waldTest("full", coefficients = c("treatmentB", "treatmentC")))
+tab$addRows(row)
+```
+
+For a test of `L %*% beta = null`, use `waldTest("full", L = L, null = null)`. Name the columns of L with all registered coefficient names. The default null is zero. A result object that already supplies the signed estimates can use `waldTest(estimate = q, covariance = U, df = df)`. Name the coordinates of q and both dimensions of U in matching order. The analysis certifies their meaning under the common form. Supply its named L as well when the native result defines a data-dependent linear restriction. The adapter validates the inputs against the native F, then serializes the quantities needed by the shared scalar or joint rule. The registered fit stays in memory during capture.
+
+For scalar estimate and SE columns with no displayed df, `tab$mi(df = miModel("full"))` selects the registered residual df when that was the native test's reference. A row-specific df in the source takes precedence. For statistic-only tests the statistic column identifies the method, e.g. `mi("chisq", test = "kruskal")` or `mi("F", test = "levene")`, and the test attachment identifies the observed groups.
 
 Run `Rscript examples/check-mi-anova.R` to exercise the public interfaces. Reference methods are documented in [mice scalar pooling](https://amices.org/mice/reference/pool.scalar.html), [mice D1](https://amices.org/mice/reference/D1.html), and [emmeans model support](https://rvlenth.github.io/emmeans/articles/models.html).
 
