@@ -29,6 +29,14 @@ Both reviewers examined the fixes again at `8617376`. The [Opus follow-up](opus-
 - **Display and regression coverage.** Routine tests cover the D2 column heading, adjusted interval notes, VS-MPR note, pooled stars, diagnostic quantity labels, and public exclusion of an aliased fit. A separate jackknife fallback check exercised BCa with 101 observations and 100 bootstrap replicates. The corrected post-hoc label keeps the literal level text when it contains the comparison separator. Other native labels keep their customary parentheses.
 - **Native and example setup.** The native module still uses its upstream jaspBase pin. The example uses the reviewed jaspBase 0.20.6 environment. The generated renv bootstrap is the one tracked file inside the project's `renv/` directory.
 
+## Shared hypothesis API review
+
+Opus reviewed `11610cd..d64fdaf` and verified the fixes at `dc81d52`. Its four P2 findings concerned untested rows and ANOVA-specific layout handling, named null values on model coefficients, the simple-effects sums-of-squares note, and Unicode in the diagnostics. The follow-up closed all four with no new P1 or P2. Independent probes covered native and registered hypotheses, missing F values, displayed denominator df, model coefficient names and weighted sequential tests.
+
+The module still owns the layout of mixed classical ANOVA tables. Its extra rules are compiled in R during capture. A future native jaspBase implementation must retain that capture-time step or provide a declarative equivalent. A generic untested row requires an explicit policy to carry any df into the report. The [maintainer guide](../mi-pooling.md) describes how to declare an untested row and a failed intended test.
+
+At the reviewed revision, 587 expectations passed across 28 MI test cases with zero skips. The public ANOVA table matrix also passed.
+
 ## Remaining method extensions
 
 Every populated classical between-subjects ANOVA table family is annotated. The [coverage guide](../mi-pooling.md) describes the estimand and unavailability decisions for each. Simultaneous Games–Howell and Dunnett inference, Dunn tests, combined bootstrap intervals, order-restricted evidence weights, and selected-term pooling in rank-deficient models remain method extensions. Ordinary error placeholders and plots have no pooled numerical result.
