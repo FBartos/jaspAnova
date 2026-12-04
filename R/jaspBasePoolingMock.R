@@ -60,7 +60,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
   private = list(models = NULL, annotations = list(), invisibleFields = character(), plan = NULL, contrasts = NULL,
     capture = FALSE, perFitFootnotes = FALSE, scaledCrossproduct = NULL, hidden = character(),
     gramModels = character(), hasData = FALSE, anova = NULL, rowOrder = FALSE, nWritten = 0L,
-    attachments = list(),
+    attachments = list(), testInputs = FALSE,
     declareHidden = function(fields) {
       for (field in setdiff(fields, private$hidden))
         super$addColumnInfo(name = field, type = .miHiddenType(field))
@@ -86,7 +86,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       }
     },
     usesTestInputs = function() {
-      !is.null(private$anova) || !is.null(private$attachments$tests) || !is.null(private$attachments$df)
+      !is.null(private$anova) || private$testInputs
     },
     compile = function(annotations = private$annotations, invisibleFields = private$invisibleFields) {
       if (private$usesTestInputs()) {
@@ -211,6 +211,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       }
       if (!missing(comparisons)) private$attachments$comparisons <- comparisons
       if (!missing(df)) private$attachments$df <- df
+      if (!missing(tests) || !missing(df)) private$testInputs <- TRUE
       if (!missing(tests)) private$attachments$tests <- tests
       if (!is.null(note) && private$capture && !is.null(private$anova))
         private$anova$note <- paste(unique(c(private$anova$note, as.character(note))), collapse = " ")

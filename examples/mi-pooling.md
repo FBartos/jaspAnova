@@ -41,7 +41,7 @@ Capture requires a full-rank fitted model with a finite estimate and positive SE
 
 The ANOVA hypotheses determine the rule. The regression-specific choice between a coefficient test and a nested likelihood-ratio test does not define an ANOVA term test. Keep `rules = list()` for this analysis. The ordinary, repeated-measures, Bayesian and ANCOVA forms remain independent of the classical ANOVA capture option. Plots, export columns and empty error placeholders are outside the table pooler.
 
-When a factor is imputed, changing cell counts can change the restriction implicit in a Type I or II test. The report marks that term when its fitted restriction differs across imputations. A change in the groups available to Levene's test affects the Levene result. If an enabled table loses an entire required row, the shared run-selection policy applies to the structural mismatch.
+Imputed factor memberships or covariate values can change the restriction implicit in a Type I or II test. The report marks that term when its fitted restriction differs across imputations. A change in the groups available to Levene's test affects the Levene result. If an enabled table loses an entire required row, the shared run-selection policy applies to the structural mismatch.
 
 ## Maintainer implementation
 
@@ -80,16 +80,16 @@ Ordinary contrasts and marginal means use the shared scalar rules. For example, 
 
 ### A joint test in another analysis
 
-Annotate the ordinary row ID and the F and p columns. Annotate numerator and denominator df when displayed. Attach one hypothesis per row just before the corresponding `setData()` or `addRows()`. A named list of hypotheses must match the single ID column in order. For compound IDs, supply the hypotheses in the same order as the native rows.
+Annotate the ordinary row ID and F column, and the p column when displayed. Annotate numerator and denominator df when displayed. Attach one hypothesis per row just before the corresponding `setData()` or `addRows()`. A named list of hypotheses must match the single ID column in order. For compound IDs, supply the hypotheses in the same order as the native rows. Use a `NULL` list entry for an intentionally empty test row.
 
 ```r
 tab$mi(tests = waldTest("full", coefficients = c("treatmentB", "treatmentC")))
 tab$addRows(row)
 ```
 
-For a test of `L %*% beta = null`, use `waldTest("full", L = L, null = null)`. Name the columns of L with all registered coefficient names. The default null is zero. A result object that already supplies the signed estimates can use `waldTest(estimate = q, covariance = U, df = df)`. Name the coordinates of q and both dimensions of U in matching order. The analysis certifies their meaning under the common form. Supply its named L as well when the native result defines a data-dependent linear restriction. The adapter validates the inputs against the native F, then serializes the quantities needed by the shared scalar or joint rule. The registered fit stays in memory during capture.
+For a test of `L %*% beta = null`, use `waldTest("full", L = L, null = null)`. Name the columns of L with all registered coefficient names. The default null is zero. A result object that already supplies the signed estimates can use `waldTest(estimate = q, covariance = U, df = df)`. Name the coordinates of q and both dimensions of U in matching order. The supported Wald rule uses a finite positive complete-data df that agrees across retained imputations. The analysis certifies the contrast coordinates under the common form. Supply its named L as well when the native result defines a data-dependent linear restriction. The adapter validates the inputs against the native F, then serializes the quantities needed by the shared scalar or joint rule. The registered fit stays in memory during capture.
 
-For scalar estimate and SE columns with no displayed df, `tab$mi(df = miModel("full"))` selects the registered residual df when that was the native test's reference. A row-specific df in the source takes precedence. For statistic-only tests the statistic column identifies the method, e.g. `mi("chisq", test = "kruskal")` or `mi("F", test = "levene")`, and the test attachment identifies the observed groups.
+For scalar estimate and SE columns with no displayed df, `tab$mi(df = miModel("full"))` selects the registered residual df when that was the native test's reference. A row-specific df in the source takes precedence. For statistic-only tests the statistic column identifies the method, e.g. `mi("chisq", test = "kruskal")` or `mi("F", test = "levene")`, and `table$mi(tests = testGroups(groups))` attaches one set of observed groups per row.
 
 Run `Rscript examples/check-mi-anova.R` to exercise the public interfaces. Reference methods are documented in [mice scalar pooling](https://amices.org/mice/reference/pool.scalar.html), [mice D1](https://amices.org/mice/reference/D1.html), and [emmeans model support](https://rvlenth.github.io/emmeans/articles/models.html).
 

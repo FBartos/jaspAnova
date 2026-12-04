@@ -19,10 +19,15 @@
   omnibus <- .miCaptureTests(attachments$tests, annotations, data, n, batch, models)
   if (length(omnibus)) {
     fields <- c(groups = "omnibusGroups", operands = "omnibusOperands", type = "omnibusType",
-                block = "id", term = "id", row = "omnibusRow")
+                attr(omnibus, "roles"))
     for (key in names(omnibus)) {
       field <- paste0(".miOmnibus", toupper(substr(key, 1L, 1L)), substring(key, 2L))
-      bind(field, omnibus[[key]], mi(fields[[key]], test = attr(omnibus, "ssType")))
+      annotation <- mi(fields[[key]])
+      if (key == "operands") {
+        annotation$note <- attr(omnibus, "note")
+        annotation$extraRecipes <- attr(omnibus, "extraRecipes")
+      }
+      bind(field, omnibus[[key]], annotation)
     }
   }
   comparisons <- attachments$comparisons

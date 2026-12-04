@@ -93,3 +93,14 @@ test_that("the native design-dependent restrictions change when the completed de
     expect_false(isTRUE(all.equal(getRestriction(data, type), getRestriction(changed, type))))
   expect_equal(getRestriction(data, "type3"), getRestriction(changed, "type3"))
 })
+
+test_that("Type I hypotheses reproduce the native F with uncentred interactions", {
+  data <- transform(.miOmnibusFixture(), x = 2010 + 5 * x)
+  fit <- lm(y ~ a * b * x, data, weights = w)
+  native <- stats::anova(fit)
+  for (term in head(rownames(native), -1L)) {
+    request <- jaspAnova:::termTests(fit, term, "type1")[[1L]]
+    input <- jaspAnova:::.miWaldInputs(request, list(), native[term, "F value"], native[term, "Df"])
+    expect_null(input$reason, info = term)
+  }
+})

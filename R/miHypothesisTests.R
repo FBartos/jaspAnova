@@ -6,18 +6,7 @@ waldTest <- function(model = NULL, coefficients = NULL, L = NULL, null = 0,
                  estimate = estimate, covariance = covariance, df = df), class = "miWaldTest")
 }
 
-termTests <- function(model, terms, type, errorDf = NULL, errorMS = NULL) {
-  if (!is.character(terms) || !type %in% c("type1", "type2", "type3"))
-    .miDeclarationError("Supply fitted term names and a supported sums-of-squares type.")
-  # A list supplies the separate subset fits used by simple effects. An empty
-  # slot denotes a native non-estimable row and retains its original position.
-  subset <- is.list(model) && !inherits(model, "lm")
-  lapply(seq_along(terms), function(i) {
-    fit <- if (subset && i > length(model)) NULL else if (subset) model[[i]] else model
-    structure(list(model = fit, term = terms[i], type = type, df = errorDf, errorMS = errorMS,
-                   subset = subset), class = "miTermTest")
-  })
-}
+testGroups <- function(groups) structure(list(groups = groups), class = "miTestGroups")
 
 .miTestJson <- function(x) as.character(jsonlite::toJSON(x, digits = I(17), null = "null"))
 
@@ -28,28 +17,39 @@ termTests <- function(model, terms, type, errorDf = NULL, errorMS = NULL) {
     field <- names(roles)[roles == role]
     if (!length(field)) return(rep(list(NULL), n))
     if (length(field) != 1L) .miDeclarationError("Expected one ", role, " column for this test.")
-    if (batch) lapply(data, `[[`, field) else as.list(data[[field]])
+    if (batch) return(lapply(data, `[[`, field))
+    if (is.null(data[[field]])) return(rep(list(NULL), n))
+    as.list(data[[field]])
   }
-  if (identical(names(tests), "groups"))
+  if (inherits(tests, "miTestGroups"))
     return(list(groups = vapply(tests$groups, .miTestJson, "")))
 
-  layout <- inherits(tests, "miTestLayout")
-  fields <- list()
-  if (layout) {
-    fields <- as.list(tests[c("type", "block", "term", "row")])
-    attr(fields, "ssType") <- attr(tests, "ssType")
-    tests <- tests$requests
-  } else if (inherits(tests, "miWaldTest")) tests <- list(tests)
+  fields <- attr(tests, "fields")
+  if (is.null(fields)) fields <- list()
+  attr(fields, "roles") <- attr(tests, "roles")
+  attr(fields, "extraRecipes") <- attr(tests, "extraRecipes")
+  attr(fields, "note") <- attr(tests, "note")
+  if (inherits(tests, "miWaldTest")) tests <- list(tests)
   if (!is.list(tests) || length(tests) != n) .miDeclarationError("Supply one hypothesis per table row.")
   # Named batches bind to a single visible ID. Composite IDs use the same
   # row order as the native setData/addRows call and its structural checks.
   if (!is.null(names(tests)) && !identical(names(tests), as.character(unlist(cells("id"), use.names = FALSE))))
     .miDeclarationError("The named tests must match the table row IDs in order.")
   nativeF <- cells("F")
+  if (is.null(fields$type)) {
+    skip <- vapply(tests, is.null, FALSE)
+    present <- function(cell) length(cell) == 1L && !is.na(cell)
+    if (any(skip & (vapply(nativeF, present, FALSE) | vapply(cells("p"), present, FALSE))))
+      .miDeclarationError("Supply a hypothesis for each populated test row.")
+    fields$type <- ifelse(skip, "skip", "linear")
+  }
   nativeDf <- cells("df1")
+  nativeErrorDf <- cells("df2")
   fields$operands <- vapply(seq_len(n), function(i) {
-    if (layout && fields$type[i] != "linear") return("")
-    .miTestJson(.miWaldInputs(tests[[i]], models, nativeF[[i]], nativeDf[[i]]))
+    if (fields$type[i] != "linear") return("")
+    if (is.null(nativeF[[i]]) || !is.numeric(nativeF[[i]]) || !is.finite(nativeF[[i]]))
+      return(.miTestJson(list(reason = "The completed-data F statistic is unavailable.")))
+    .miTestJson(.miWaldInputs(tests[[i]], models, nativeF[[i]], nativeDf[[i]], nativeErrorDf[[i]]))
   }, "")
   fields
 }
@@ -79,10 +79,11 @@ termTests <- function(model, terms, type, errorDf = NULL, errorMS = NULL) {
   }
   basis$coordinates <- ids
   df <- test$df
+  if (!is.numeric(df) || length(df) != 1L) .miDeclarationError("Supply one complete-data df for the native test.")
   list(estimate = estimate, covariance = U, df = df, L = L, basis = basis)
 }
 
-.miWaldInputs <- function(test, models, nativeF, nativeDf) {
+.miWaldInputs <- function(test, models, nativeF, nativeDf, nativeErrorDf = NULL) {
   if (!inherits(test, c("miWaldTest", "miTermTest"))) .miDeclarationError("Unknown hypothesis declaration.")
   term <- inherits(test, "miTermTest")
   source <- if (!term && is.null(test$model)) .miNativeWald(test) else .miModelWald(test, models)
@@ -98,15 +99,17 @@ termTests <- function(model, terms, type, errorDf = NULL, errorMS = NULL) {
   if (!is.null(names(null)) && !identical(names(null), names(estimate)))
     .miDeclarationError("Named null values must follow the tested estimate order.")
   null <- rep_len(as.numeric(null), q)
-  if (!is.numeric(df) || length(df) != 1L || !is.finite(df) || df <= 0 ||
-      any(!is.finite(estimate)) || any(!is.finite(U)) || !isSymmetric(unname(U), tol = 1e-10))
+  if (!is.numeric(df) || length(df) != 1L || !is.finite(df) || df <= 0)
+    return(list(reason = "This Wald pooling rule requires finite, positive complete-data degrees of freedom."))
+  if (any(!is.finite(estimate)) || any(!is.finite(U)) || !isSymmetric(unname(U), tol = 1e-10))
     return(.miInestimableTest())
   U <- (U + t(U)) / 2
   estimate <- unname(estimate) - null
   root <- tryCatch(chol(U), error = function(e) NULL)
-  if (is.null(root)) return(.miInestimableTest())
+  if (is.null(root)) return(list(reason = "The native test covariance is not positive definite."))
   wald <- sum(forwardsolve(t(root), estimate)^2)
   if ((!is.null(nativeDf) && !isTRUE(nativeDf == q)) ||
+      (!is.null(nativeErrorDf) && !isTRUE(all.equal(as.numeric(nativeErrorDf), as.numeric(df)))) ||
       (!is.null(nativeF) && !isTRUE(all.equal(wald, q * nativeF, tolerance = 1e-7, check.attributes = FALSE))))
     return(list(reason = "The captured hypothesis did not reproduce the native F and degrees of freedom."))
   list(estimate = estimate, covariance = unname(U), hypothesis = if (!is.null(L)) unname(L),

@@ -190,6 +190,6 @@ poolJaspResults <- function(results, reference, conf.level = NULL, on_failure = 
     }
   }
   for (file in c("jaspPoolingInputs.R", "jaspPoolingRules.R", "jaspAnovaScalarRules.R",
-                 "jaspTestPoolingRules.R", "renderPooledJasp.R"))
+                 "jaspTestPoolingRules.R", "jaspStatisticTestRules.R", "renderPooledJasp.R"))
     sys.source(file.path(directory, file), envir = target)
 })(environment())

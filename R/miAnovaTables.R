@@ -20,7 +20,7 @@
                  "F", "chisq", "df1", "df2", "vs", "omnibusLabel", "omnibusGroups",
                  "omnibusType", "omnibusOperands", "omnibusEffect", "omnibusRow", "unavailable")
   unknown <- which(!roles %in% supported)
-  if (length(unknown)) .miDeclarationError("Unknown ANOVA pooling role on ", fields[unknown[1L]], ".")
+  if (length(unknown)) .miDeclarationError("Unknown pooling role on ", fields[unknown[1L]], ".")
   keys <- fields[roles == "id"]
   labels <- as.list(setdiff(keys, invisibleFields))
   if (rowOrder || !length(keys)) keys <- c(keys, ".miRowIndex")
