@@ -63,16 +63,13 @@
   list(test)
 }
 
-.miAnovaDeclareOmnibusFields <- function(table, signed = FALSE, correction = FALSE) {
-  table$addColumnInfo(name = ".miOmnibusSignature", type = "string", mi = mi("omnibusSignature"), visible = FALSE)
-  if (signed)
-    table$addColumnInfo(name = ".miOmnibusOperands", type = "string", mi = mi("omnibusOperands"), visible = FALSE)
-  if (correction) {
-    table$addColumnInfo(name = ".miOmnibusType", type = "string", mi = mi("omnibusType"), visible = FALSE)
-    table$addColumnInfo(name = ".miOmnibusBlock", type = "string", mi = mi("id"), visible = FALSE)
-    table$addColumnInfo(name = ".miOmnibusTerm", type = "string", mi = mi("id"), visible = FALSE)
-    table$addColumnInfo(name = ".miOmnibusRow", type = "string", mi = mi("omnibusRow"), visible = FALSE)
-  }
+.miRegisterAnovaFit <- function(parent, fit, weightVariable) {
+  identity <- list(n = nrow(fit$model),
+    design = .miAnovaHash(list(model = .miAnovaFitIdentity(fit, sample = FALSE),
+                              weightVariable = if (!is.null(fit$weights)) weightVariable)),
+    sample = .miAnovaHash(row.names(fit$model)),
+    weights = .miAnovaHash(as.double(fit$weights)))
+  registerMiModel(parent, "anova", fit, fitIdentity = identity)
 }
 
 .miAnovaJson <- function(x) as.character(jsonlite::toJSON(x, digits = I(17)))
@@ -140,24 +137,46 @@
   }, error = function(e) .miAnovaFailedOperands(invalid))
 }
 
-.miAnovaPrimaryRows <- function(results, fit, options) {
-  signature <- .miAnovaHash(list(model = .miAnovaFitIdentity(fit), type = options$sumOfSquares))
+.miAnovaTermTests <- function(results, fit, type) {
+  signature <- .miAnovaHash(list(model = .miAnovaFitIdentity(fit), type = type))
   blocks <- Map(function(result, block) {
-    residual <- rownames(result) == "Residuals"
-    result$.miOmnibusType <- switch(block, result = ifelse(residual, "residual", "linear"),
+    term <- rownames(result)
+    residual <- term == "Residuals"
+    test <- switch(block, result = ifelse(residual, "residual", "linear"),
       brownResult = ifelse(residual, "brownResidual", "brown"), welchResult = ifelse(residual, "welchResidual", "welch"))
-    result$.miOmnibusBlock <- block
-    result$.miOmnibusTerm <- rownames(result)
-    result$.miOmnibusRow <- ifelse(residual, "residual", "effect")
-    result$.miOmnibusSignature <- signature
-    result$.miOmnibusOperands <- ""
+    operands <- rep("", length(term))
     if (identical(block, "result")) {
-      result$.miOmnibusOperands[!residual] <- vapply(which(!residual), function(i) {
-        .miAnovaSignedOperands(fit, rownames(result)[i], options$sumOfSquares, result[["Df"]][i],
-          result[["F value"]][i], result[["Df"]][residual], result[["Mean Sq"]][residual])
-      }, "")
+      operands[!residual] <- vapply(which(!residual), function(i)
+        .miAnovaSignedOperands(fit, term[i], type, result[["Df"]][i], result[["F value"]][i],
+                               result[["Df"]][residual], result[["Mean Sq"]][residual]), "")
     }
-    result
+    data.frame(signature = signature, operands = operands, type = test, block = block, term = term,
+               row = ifelse(residual, "residual", "effect"), stringsAsFactors = FALSE)
   }, results, names(results))
   do.call(rbind, unname(blocks))
+}
+
+.miLeveneGroups <- function(model, factors) {
+  occupied <- unique(factors)
+  orderCells <- do.call(order, c(unname(as.list(occupied)), list(method = "radix")))
+  list(signature = .miAnovaHash(list(model = .miAnovaFitIdentity(model), groups = lapply(factors, levels),
+                                     occupied = as.list(occupied[orderCells, , drop = FALSE]))))
+}
+
+.miRankGroups <- function(dataset, outcome, terms) {
+  list(signature = vapply(terms, function(term) {
+    pair <- dataset[c(outcome, term)]
+    pair <- pair[stats::complete.cases(pair), , drop = FALSE]
+    .miAnovaHash(list(outcome = outcome, factor = term, levels = levels(factor(pair[[term]])),
+                      sample = row.names(pair)))
+  }, ""))
+}
+
+.miSimpleEffectTests <- function(fits, fullFit, rows, term, moderators, options, errorDf, errorMS) {
+  signature <- .miAnovaHash(list(model = .miAnovaFitIdentity(fullFit), type = options$sumOfSquares,
+                                  effect = options$simpleMainEffectFactor, moderators = moderators))
+  list(signature = rep(signature, nrow(rows)), operands = vapply(seq_len(nrow(rows)), function(i) {
+    fit <- if (i <= length(fits)) fits[[i]]
+    .miAnovaSignedOperands(fit, term, options$sumOfSquares, rows[["Df"]][i], rows[["F value"]][i], errorDf, errorMS)
+  }, ""))
 }

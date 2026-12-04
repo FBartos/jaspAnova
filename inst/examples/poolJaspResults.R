@@ -103,7 +103,7 @@ poolJaspResults <- function(results, reference, conf.level = NULL, on_failure = 
     })
     pooled[[id]] <- .jaspOutputDataFrame(rows, job, rule)
     if (length(job$declaration$adjustments))
-      pooled[[id]] <- .jaspAnovaAdjust(pooled[[id]], rows, job, conf.level)
+      pooled[[id]] <- .jaspAnovaAdjust(pooled[[id]], rows, imputations, conf.level)
     if (length(job$threshold))
       pooled[[id]] <- .jaspAddThresholdRate(pooled[[id]], imputations)
     family <- job$declaration$contrast

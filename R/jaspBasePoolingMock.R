@@ -61,6 +61,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
   private = list(models = NULL, annotations = list(), invisibleFields = character(), plan = NULL, contrasts = NULL,
     capture = FALSE, perFitFootnotes = FALSE, scaledCrossproduct = NULL, hidden = character(),
     gramModels = character(), hasData = FALSE, anova = NULL, rowOrder = FALSE, nWritten = 0L,
+    attachments = list(),
     declareHidden = function(fields) {
       for (field in setdiff(fields, private$hidden))
         super$addColumnInfo(name = field, type = .miHiddenType(field))
@@ -91,9 +92,14 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
         private$markTable()
       }
     },
-    compile = function() {
-      if (!is.null(private$anova))
-        return(.miAnovaPlan(private$annotations, private$invisibleFields, private$contrasts, private$rowOrder, private$anova))
+    compile = function(annotations = private$annotations, invisibleFields = private$invisibleFields) {
+      if (!is.null(private$anova)) {
+        settings <- private$anova
+        if (!is.null(private$attachments$definition))
+          settings$signature <- digest::digest(list(settings$signature, private$attachments$definition),
+                                               algo = "sha256", serializeVersion = 2L)
+        return(.miAnovaPlan(annotations, invisibleFields, private$contrasts, private$rowOrder, settings))
+      }
       roles <- .miColumnRoles(private$annotations)
       if ("model" %in% roles) {
         if (!is.null(private$contrasts))
@@ -107,6 +113,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       list(descriptor = descriptor)
     },
     write = function(data, replace, rowNames, miKey, miScale) {
+      on.exit(private$attachments <- list())
       if (replace) {
         private$plan <- NULL
         private$gramModels <- character()
@@ -115,10 +122,26 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       mark <- FALSE
       if (private$capture && length(private$annotations) && .miHasRows(data)) {
         failure <- tryCatch({
+          annotations <- private$annotations
+          invisibleFields <- private$invisibleFields
+          inputs <- list()
+          if (!is.null(private$anova)) {
+            batch <- !replace && !is.data.frame(data) && is.list(data) && any(lengths(data) > 1L)
+            n <- if (is.data.frame(data)) nrow(data) else if (replace) max(lengths(data)) else if (batch) length(data) else 1L
+            capture <- .miCaptureTableInputs(annotations, private$anova, private$attachments, data, n, batch)
+            annotations <- capture$annotations
+            inputs <- capture$inputs
+            invisibleFields <- union(invisibleFields, names(inputs))
+          }
           if (is.null(private$plan)) {
-            private$plan <- private$compile()
+            private$plan <- private$compile(annotations, invisibleFields)
             private$declareHidden(private$plan$hidden)
+            private$plan$inputFields <- names(inputs)
             mark <- TRUE
+          } else if (!identical(private$plan$inputFields, names(inputs)) ||
+                     (length(private$attachments) &&
+                      !identical(private$plan$descriptor, private$compile(annotations, invisibleFields)$descriptor))) {
+            .miDeclarationError("Appended rows must use the same pooling declarations and input roles.")
           }
           if (!is.null(private$plan$modelColumn)) {
             bound <- .miBindModelRows(data, replace, private$plan, miKey, miScale, private$gramModels)
@@ -126,14 +149,16 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
             private$gramModels <- bound$gramModels
           }
           if (isTRUE(private$plan$rowOrder)) {
-            if (is.data.frame(data) || replace) {
-              n <- if (is.data.frame(data)) nrow(data) else max(lengths(data))
-              data[[".miRowIndex"]] <- private$nWritten + seq_len(n)
-            } else {
-              n <- 1L
-              data[[".miRowIndex"]] <- private$nWritten + n
-            }
+            inputs[[".miRowIndex"]] <- private$nWritten + seq_len(n)
             private$nWritten <- private$nWritten + n
+          }
+          if (length(inputs)) {
+            for (field in setdiff(names(inputs), private$hidden))
+              super$addColumnInfo(name = field, type = if (is.numeric(inputs[[field]])) "number" else "string")
+            private$hidden <- union(private$hidden, names(inputs))
+            if (batch) {
+              for (i in seq_len(n)) data[[i]][names(inputs)] <- lapply(inputs, `[[`, i)
+            } else data[names(inputs)] <- inputs
           }
           NULL
         }, error = identity)
@@ -175,14 +200,26 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       }
       invisible(NULL)
     },
-    mi = function(family = NULL, adjust = "none", null = 0, scaledCrossproduct = NULL, rowOrder = FALSE, note = NULL) {
+    mi = function(family = NULL, adjust = "none", null = 0, scaledCrossproduct = NULL, rowOrder = FALSE, note = NULL,
+                  source = NULL, comparisons = NULL, df = NULL, definition = NULL, omnibus = NULL) {
+      if (!private$capture) return(invisible(NULL))
+      if (!missing(source)) {
+        id <- if (is.null(family)) private$anova$family else family
+        if (is.null(id)) id <- "estimates"
+        private$attachments$sources[id] <- list(source)
+      }
+      if (!missing(comparisons)) private$attachments$comparisons <- comparisons
+      if (!missing(df)) private$attachments$df <- df
+      if (!missing(omnibus)) private$attachments$omnibus <- omnibus
+      if (!missing(definition)) private$attachments$definition <- definition
       if (!is.null(note) && private$capture && !is.null(private$anova))
         private$anova$note <- paste(unique(c(private$anova$note, as.character(note))), collapse = " ")
       if (rowOrder) private$rowOrder <- TRUE
       if (!is.null(scaledCrossproduct)) private$scaledCrossproduct <- scaledCrossproduct
-      if ((!rowOrder && is.null(note) && is.null(scaledCrossproduct)) || !missing(family) || !missing(adjust) || !missing(null))
+      declareFamily <- (!missing(family) && missing(source)) || !missing(adjust) || !missing(null)
+      if (declareFamily)
         private$contrasts <- list(family = family, adjust = adjust, null = null)
-      private$checkDeclarationOrder()
+      if (declareFamily || rowOrder || !is.null(note) || !is.null(scaledCrossproduct)) private$checkDeclarationOrder()
     },
     setData = function(data, miKey = NULL, miScale = NULL)
       private$write(data, TRUE, NULL, miKey, miScale),
@@ -794,7 +831,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
 # Store once in an existing result row, in the schema-hidden .miPooling column.
 .jaspPoolingDescriptor <- function(...) .miSerializeRecipes(list(...))
 
-.miSerializeRecipes <- function(recipes, invisibleFields = character()) {
+.miSerializeRecipes <- function(recipes, invisibleFields = character(), definition = NULL) {
   # A physical statistic can have the same name as a carried key, e.g. a
   # diagnostic called "modelId". Reserve the key and bind its displayed cell
   # and any downstream calculation to the disambiguated numerical output.
@@ -819,6 +856,11 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       sourceNames <- aliases[[recipe$source$output]]
       if (!is.null(sourceNames)) recipe$source$column <- sourceNames[[recipe$source$column]]
     }
+    if (!is.null(recipe$ratio)) recipe$ratio <- lapply(recipe$ratio, function(x) {
+      alias <- aliases[[x$output]]
+      if (!is.null(alias)) x$column <- unname(alias[[x$column]])
+      x
+    })
     if (length(invisibleFields)) {
       display <- recipe$display
       display$cells <- display$cells[!names(display$cells) %in% invisibleFields]
@@ -846,5 +888,6 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
     result
   }
   descriptor <- list(version = 3L, outputs = decodeBindings(outputs))
+  descriptor$definition <- definition
   as.character(jsonlite::toJSON(descriptor, auto_unbox = TRUE, digits = I(17)))
 }

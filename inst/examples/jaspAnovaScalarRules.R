@@ -42,14 +42,42 @@
 
 # Each adjustment is applied to its original comparison family, after pooling
 # the unadjusted tests. A conditional comparison can have one family per stratum.
-.jaspAnovaAdjust <- function(output, rows, job, level) {
+.jaspAnovaAdjust <- function(output, rows, imputations, level) {
+  job <- imputations[[1L]]
+  notes <- character()
+  markUnavailable <- function(indices, field, reason) {
+    failures <- attr(output, "poolingFailure")
+    if (!is.matrix(failures)) {
+      reasons <- if (is.null(failures)) rep(NA_character_, nrow(output)) else failures
+      failures <- matrix(reasons, nrow = nrow(output), ncol = length(job$columns), dimnames = list(NULL, names(job$columns)))
+    }
+    failures[indices, field] <- reason
+    attr(output, "poolingFailure") <<- failures
+    output[[field]][indices] <<- NA_real_
+  }
   for (field in names(job$declaration$adjustments)) {
     a <- job$declaration$adjustments[[field]]
+    size <- NULL
+    if (isTRUE(a$comparisons)) {
+      size <- unique(vapply(imputations, function(fit) fit$adjustmentSizes[[field]], 0))
+      if (length(size) != 1L || anyNA(size)) {
+        reason <- switch(a$method,
+          tukey = "Tukey inference requires a common size for the compared families of marginal means.",
+          scheffe = "Scheffe inference requires a common positive rank for the compared contrast spaces.",
+          "The adjustment requires a common number of comparisons in the full reference grid.")
+        markUnavailable(seq_along(rows), field, reason)
+        next
+      }
+      notes <- union(notes, switch(a$method,
+        tukey = sprintf("Tukey adjustment uses %d means.", size),
+        scheffe = sprintf("Scheffe adjustment uses contrast rank %d.", size),
+        sprintf("The %s adjustment uses %d comparisons.", a$method, size)))
+    }
     by <- unlist(a$by, use.names = FALSE)
     groups <- if (length(by)) vapply(seq_along(rows), function(i)
       .jaspPoolingKey(lapply(job$carry[by], `[[`, i)), "") else rep("all", length(rows))
     for (indices in split(seq_along(rows), groups)) {
-      n <- if (is.null(a$comparisons)) length(indices) else a$comparisons
+      n <- if (is.null(size)) length(indices) else size
       statistic <- job$columns[[field]]
       if (statistic == "p" && !a$method %in% c("tukey", "scheffe")) {
         p <- output[[field]][indices]
@@ -74,19 +102,24 @@
             output[[field]][i] <- if (statistic == "lower") row$estimate - margin else row$estimate + margin
           }
           if (!is.finite(output[[field]][i])) {
-            failures <- attr(output, "poolingFailure")
-            if (!is.matrix(failures)) {
-              reasons <- if (is.null(failures)) rep(NA_character_, nrow(output)) else failures
-              failures <- matrix(reasons, nrow = nrow(output), ncol = length(job$columns),
-                                 dimnames = list(NULL, names(job$columns)))
-            }
-            failures[i, field] <- paste("The", a$method, "reference distribution is unavailable at the pooled df or numerical scale.")
-            attr(output, "poolingFailure") <- failures
-            output[[field]][i] <- NA_real_
+            markUnavailable(i, field, paste("The", a$method, "reference distribution is unavailable at the pooled df or numerical scale."))
           }
         }
       }
     }
   }
+  if (length(notes)) attr(output, "adjustmentNotes") <- notes
   output
 }
+.jaspPoolingRules$derivedRatio <- list(
+  requiredInputs = character(), statistics = list(ratio = 0), readInputs = function(values, id) values,
+  derive = function(job, pooled) {
+    parts <- lapply(job$declaration$ratio, function(x) pooled[[x$output]][[x$column]])
+    value <- parts$numerator / parts$denominator
+    undefined <- !is.finite(value)
+    value[undefined] <- NA_real_
+    result <- as.data.frame(c(job$carry, setNames(list(value), names(job$columns))), optional = TRUE)
+    if (any(undefined)) attr(result, "poolingFailure") <- ifelse(undefined,
+      "The ratio requires finite pooled inputs, a nonzero denominator and a finite result.", NA_character_)
+    result
+  })

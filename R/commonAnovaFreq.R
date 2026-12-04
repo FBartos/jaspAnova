@@ -12,10 +12,8 @@
 
   normalizationNote <- if (isTRUE(options$contrastEffectSize))
     gettext("Cohen's d is based on contrast weights rescaled so that the absolute weights sum to 2; it is therefore not affected by the scale of the specified weights.")
-  contrastTable <- .anovaMiTable(options, title = myTitle, note = normalizationNote)
-  contrastTable$mi(family = "contrasts", adjust = "none")
+  contrastTable <- .anovaMiTable(options, title = myTitle, note = normalizationNote, family = "contrasts")
   contrastTable$addColumnInfo(name = "Comparison", type = "string", mi = mi("id"))
-  contrastTable$addColumnInfo(name = ".miWeights", type = "string", mi = mi("id"), visible = FALSE)
   contrastTable$addColumnInfo(name = "estimate", title=gettext("Estimate"), type = "number", mi = mi("coef"))
 
   if (options$contrastCi) {
@@ -35,7 +33,6 @@
 
   if (isTRUE(options$contrastEffectSize)) {
     contrastTable$addColumnInfo(name="cohenD", title=gettext("Cohen's d"), type="number", mi = mi("coef", family = "cohenD"))
-    .addAnovaMiCohenDInputs(contrastTable)
 
     if (isTRUE(options$contrastCi)) {
       thisOverTitleCohenD <- gettextf("%s%% CI for Cohen's d", options$contrastCiLevel * 100)
@@ -72,16 +69,6 @@
   })
 }
 
-.addAnovaMiModelEstimateInputs <- function(table) {
-  table$addColumnInfo(name = ".miEstimate", type = "number", mi = mi("coef"), visible = FALSE)
-  table$addColumnInfo(name = ".miSE", type = "number", mi = mi("se"), visible = FALSE)
-}
-
-.addAnovaMiCohenDInputs <- function(table) {
-  table$addColumnInfo(name = ".miCohenDSE", type = "number", mi = mi("se", family = "cohenD"), visible = FALSE)
-  table$addColumnInfo(name = ".miCohenDDf", type = "number", mi = mi("df", family = "cohenD"), visible = FALSE)
-}
-
 .createContrastCoefficientsTableAnova <- function(contrast, contrCoef, weightType = "number", options = list()) {
 
   contrastType <- unlist(strsplit(contrast$contrast, ""))
@@ -106,34 +93,11 @@
 }
 
 .createPostHocStandardTable <- function(myTitle, byVariable = NULL, options, makeBootstrapTable = FALSE,
-                                        dfType = "integer", cohenDComparisons = NULL, tukeyMeans = NULL,
-                                        scheffeRank = NULL) {
+                                        dfType = "integer", correction = "none") {
 
   preTitle <- if (!makeBootstrapTable) gettext("Post Hoc Comparisons - ") else gettext("Bootstrapped Post Hoc Comparisons - ")
-  postHocTable <- .anovaMiTable(options, title = paste0(preTitle, myTitle), stars = options$postHocSignificanceFlag)
-  postHocTable$mi(family = "standardPostHoc", adjust = "none")
-  bootstrapEstimate <- mi("unavailable", reason = gettext("Pooling the bootstrap median, SE, bias, and BCa limits requires a method that combines imputation and bootstrap draws."))
-
-  corrections <- c(tukey = isTRUE(options$postHocCorrectionTukey),
-                   scheffe = isTRUE(options$postHocCorrectionScheffe),
-                   bonferroni = isTRUE(options$postHocCorrectionBonferroni),
-                   holm = isTRUE(options$postHocCorrectionHolm),
-                   sidak = isTRUE(options$postHocCorrectionSidak),
-                   BH = isTRUE(options$postHocCorrectionFdr))
-  ciCorrection <- if (any(corrections)) names(corrections)[which(corrections)[1L]] else "none"
-  if (ciCorrection %in% c("holm", "BH")) ciCorrection <- "bonferroni"
-  correctedColumn <- function(role, method, level = NULL) {
-    comparisons <- switch(method, tukey = tukeyMeans, scheffe = scheffeRank, NULL)
-    if (method == "tukey" && is.null(comparisons))
-      return(mi("unavailable", reason = gettext("Tukey inference requires a common size for the compared families of marginal means.")))
-    if (method == "scheffe" && is.null(comparisons))
-      return(mi("unavailable", reason = gettext("Scheff\u00e9 inference requires a common positive rank for the compared contrast spaces.")))
-    mi(role, level = level, adjust = method, by = byVariable, comparisons = comparisons)
-  }
-  intervalColumn <- function(role) {
-    if (makeBootstrapTable) return(bootstrapEstimate)
-    correctedColumn(role, ciCorrection, level = options$postHocCiLevel)
-  }
+  postHocTable <- .anovaMiTable(options, title = paste0(preTitle, myTitle), stars = options$postHocSignificanceFlag,
+                                family = "standardPostHoc", by = byVariable, bootstrap = makeBootstrapTable)
 
   if (isFALSE(is.null(byVariable))) {
     postHocTable$addColumnInfo(name=byVariable,   title=byVariable, type="string", combine = TRUE, mi = mi("id"))
@@ -141,10 +105,9 @@
   }
   postHocTable$addColumnInfo(name="contrast_A", title=" ", type="string", combine = TRUE, mi = mi("id"))
   postHocTable$addColumnInfo(name="contrast_B", title=" ", type="string", mi = mi("id"))
-  postHocTable$addColumnInfo(name=".miPair", type="string", mi = mi("id"), visible = FALSE)
 
   postHocTable$addColumnInfo(name="estimate", title=gettext("Mean Difference"), type="number",
-                             mi = if (makeBootstrapTable) bootstrapEstimate else mi("coef"))
+                             mi = mi("coef"))
 
   if (options$postHocCi || makeBootstrapTable) {
 
@@ -154,17 +117,16 @@
       thisOverTitle <- gettextf("%s%% CI for Mean Difference", options$postHocCiLevel * 100)
     }
 
-    postHocTable$addColumnInfo(name="lower.CL", type = "number", title = gettext("Lower"), overtitle = thisOverTitle, mi = intervalColumn("lower"))
-    postHocTable$addColumnInfo(name="upper.CL", type = "number", title = gettext("Upper"), overtitle = thisOverTitle, mi = intervalColumn("upper"))
+    postHocTable$addColumnInfo(name="lower.CL", type = "number", title = gettext("Lower"), overtitle = thisOverTitle, mi = mi("lower", level = options$postHocCiLevel, adjust = correction))
+    postHocTable$addColumnInfo(name="upper.CL", type = "number", title = gettext("Upper"), overtitle = thisOverTitle, mi = mi("upper", level = options$postHocCiLevel, adjust = correction))
   }
 
   postHocTable$addColumnInfo(name="SE", title=gettext("SE"), type="number",
-                             mi = if (makeBootstrapTable) bootstrapEstimate else mi("se"))
+                             mi = mi("se"))
   postHocTable$addColumnInfo(name="df", title=gettext("df"), type = dfType, mi = mi("df"))
 
   if (makeBootstrapTable) {
-    postHocTable$addColumnInfo(name="bias", title=gettext("bias"), type="number", mi = bootstrapEstimate)
-    .addAnovaMiModelEstimateInputs(postHocTable)
+    postHocTable$addColumnInfo(name="bias", title=gettext("bias"), type="number", mi = mi("bootstrap"))
   }
 
 
@@ -174,47 +136,40 @@
   # postHocEffectSize is from RMANOVA
   if (isTRUE(options$postHocTypeStandardEffectSize) || isTRUE(options$postHocEffectSize)) {
     postHocTable$addColumnInfo(name="cohenD", title=gettext("Cohen's d"), type="number",
-                               mi = if (makeBootstrapTable) bootstrapEstimate else mi("coef", family = "cohenD"))
-    if (!makeBootstrapTable)
-      .addAnovaMiCohenDInputs(postHocTable)
+                               mi = mi("coef", family = "cohenD"))
 
     if (options$postHocCi) {
       thisOverTitleCohenD <- gettextf("%s%% CI for Cohen's d", options$postHocCiLevel * 100)
-      cohenDInterval <- function(role) {
-        if (makeBootstrapTable) return(bootstrapEstimate)
-        mi(role, family = "cohenD", level = options$postHocCiLevel,
-           adjust = if (is.null(cohenDComparisons)) "none" else "bonferroni",
-           comparisons = cohenDComparisons)
-      }
+      dCorrection <- if (correction == "none") "none" else "bonferroni"
       postHocTable$addColumnInfo(name="cohenD_LowerCI", type = "number", title = gettext("Lower"), overtitle = thisOverTitleCohenD,
-                                 mi = cohenDInterval("lower"))
+                                 mi = mi("lower", family = "cohenD", level = options$postHocCiLevel, adjust = dCorrection, comparisons = "allPairs"))
       postHocTable$addColumnInfo(name="cohenD_UpperCI", type = "number", title = gettext("Upper"), overtitle = thisOverTitleCohenD,
-                                 mi = cohenDInterval("upper"))
+                                 mi = mi("upper", family = "cohenD", level = options$postHocCiLevel, adjust = dCorrection, comparisons = "allPairs"))
     }
   }
 
   if (options$postHocCorrectionTukey)
-    postHocTable$addColumnInfo(name="tukey",    title=gettext("p<sub>Tukey</sub>"), type="pvalue", mi = correctedColumn("p", "tukey"))
+    postHocTable$addColumnInfo(name="tukey",    title=gettext("p<sub>Tukey</sub>"), type="pvalue", mi = mi("p", adjust = "tukey"))
 
   if (options$postHocCorrectionScheffe)
-    postHocTable$addColumnInfo(name="scheffe", title=gettext("p<sub>Scheffe</sub>"), type="pvalue", mi = correctedColumn("p", "scheffe"))
+    postHocTable$addColumnInfo(name="scheffe", title=gettext("p<sub>Scheffe</sub>"), type="pvalue", mi = mi("p", adjust = "scheffe"))
 
   if (options$postHocCorrectionBonferroni)
     postHocTable$addColumnInfo(name="bonferroni", title=gettext("p<sub>Bonf</sub>"), type="pvalue",
-                               mi = mi("p", adjust = "bonferroni", by = byVariable))
+                               mi = mi("p", adjust = "bonferroni"))
 
   if (options$postHocCorrectionHolm)
     postHocTable$addColumnInfo(name="holm", title=gettext("p<sub>Holm</sub>"), type="pvalue",
-                               mi = mi("p", adjust = "holm", by = byVariable))
+                               mi = mi("p", adjust = "holm"))
 
   # Sidak option does not exist in RM-ANOVA
   if (isTRUE(options$postHocCorrectionSidak))
     postHocTable$addColumnInfo(name="sidak", title=gettext("p<sub>Sidak</sub>"), type="pvalue",
-                               mi = mi("p", adjust = "sidak", by = byVariable))
+                               mi = mi("p", adjust = "sidak"))
 
   if (isTRUE(options$postHocCorrectionFdr))
     postHocTable$addColumnInfo(name="BH", title=gettext("p<sub>BH</sub>"), type="pvalue",
-                               mi = mi("p", adjust = "BH", by = byVariable))
+                               mi = mi("p", adjust = "BH"))
 
 
   postHocTable$showSpecifiedColumnsOnly <- TRUE
@@ -249,27 +204,19 @@
 .createMarginalMeansTableAnova <- function(myTitle, options, individualTerms, makeBootstrapTable = FALSE, dfType = "integer" ) {
 
   preTitle <- if (!makeBootstrapTable) gettext("Marginal Means - ") else gettext("Bootstrapped Marginal Means - ")
-  bootstrapReason <- gettext("Pooling the bootstrap median, SE, bias, and BCa limits requires a method that combines imputation and bootstrap draws.")
-  bootstrapEstimate <- mi("unavailable", reason = bootstrapReason)
-  poolModel <- !makeBootstrapTable || isTRUE(options$marginalMeanComparedToZero)
-  marginalMeansTable <- .anovaMiTable(options, title = paste0(preTitle, myTitle),
-                                     unavailable = if (!poolModel) bootstrapReason)
-  if (poolModel)
-    marginalMeansTable$mi(family = "marginalMeans", adjust = "none")
-  correction <- if (isTRUE(options$marginalMeanCiCorrection %in% c("bonferroni", "sidak")))
-    options$marginalMeanCiCorrection else "none"
+  marginalMeansTable <- .anovaMiTable(options, title = paste0(preTitle, myTitle), family = "marginalMeans",
+                                      bootstrap = makeBootstrapTable)
+  correction <- options$marginalMeanCiCorrection
 
   for (i in 1:length(individualTerms))
     marginalMeansTable$addColumnInfo(name=individualTerms[i], type="string", combine = TRUE, mi = mi("id"))
 
   marginalMeansTable$addColumnInfo(name="lsmean", title=gettext("Marginal Mean"), type="number",
-                                   mi = if (makeBootstrapTable) bootstrapEstimate else mi("coef"))
+                                   mi = mi("coef"))
 
   if (makeBootstrapTable) {
     thisOverTitle <- gettextf("95%% bca%s CI", "\u2020")
-    marginalMeansTable$addColumnInfo(name="bias", title=gettext("bias"), type="number", mi = bootstrapEstimate)
-    if (poolModel)
-      .addAnovaMiModelEstimateInputs(marginalMeansTable)
+    marginalMeansTable$addColumnInfo(name="bias", title=gettext("bias"), type="number", mi = mi("bootstrap"))
 
     marginalMeansTable$addFootnote(message = gettext("Marginal Means estimate is based on the median of the bootstrap distribution."))
     marginalMeansTable$addFootnote(symbol = "\u2020", message = gettext("Bias corrected accelerated."))
@@ -279,19 +226,17 @@
   }
 
   marginalMeansTable$addColumnInfo(name="lower.CL", type = "number", title = gettext("Lower"), overtitle = thisOverTitle,
-                                   mi = if (makeBootstrapTable) bootstrapEstimate else mi("lower", level = 0.95, adjust = correction))
+                                   mi = mi("lower", level = 0.95, adjust = correction))
   marginalMeansTable$addColumnInfo(name="upper.CL", type = "number", title = gettext("Upper"), overtitle = thisOverTitle,
-                                   mi = if (makeBootstrapTable) bootstrapEstimate else mi("upper", level = 0.95, adjust = correction))
+                                   mi = mi("upper", level = 0.95, adjust = correction))
 
   marginalMeansTable$addColumnInfo(name="SE", title=gettext("SE"), type="number",
-                                   mi = if (makeBootstrapTable) bootstrapEstimate else mi("se"))
+                                   mi = mi("se"))
 
   if (options$marginalMeanComparedToZero) {
     marginalMeansTable$addColumnInfo(name="t.ratio", title=gettext("t"),  type="number", mi = mi("t"))
     marginalMeansTable$addColumnInfo(name="df",      title=gettext("df"), type=dfType, mi = mi("df"))
     marginalMeansTable$addColumnInfo(name="p.value", title=gettext("p"),  type="pvalue", mi = mi("p", adjust = correction))
-  } else if (poolModel) {
-    marginalMeansTable$addColumnInfo(name=".miDf", type = "number", mi = mi("df"), visible = FALSE)
   }
 
   if (isFALSE(options$marginalMeanBootstrap)) {
@@ -337,29 +282,26 @@
   return()
 }
 
-.addSimpleEffectSizeColumns <- function(table, options, miColumns = FALSE) {
+.addSimpleEffectSizeColumns <- function(table, options) {
 
   if (!isTRUE(options[["simpleEffectSizeEstimates"]]))
     return()
 
-  add <- if (miColumns) table$addColumnInfo else function(..., mi) table$addColumnInfo(...)
-  point <- if (miColumns) mi("gen")
-  interval <- if (miColumns) mi("unavailable", reason = .miAnovaEffectIntervalReason)
   if (isTRUE(options[["simpleEffectSizePartialOmegaSquared"]])) {
-    add(name = "partialOmega", type = "number", title = "\u03C9\u00B2\u209A", mi = point)
+    table$addColumnInfo(name = "partialOmega", type = "number", title = "\u03C9\u00B2\u209A", mi = mi("gen"))
     if (isTRUE(options[["simpleEffectSizeCi"]])) {
       thisOverTitle <- gettextf("%s%% CI for \u03C9\u00B2\u209A", options[["simpleEffectSizeCiLevel"]] * 100)
-      add(name = "partialOmegaLow",  type = "number", title = gettext("Lower"), overtitle = thisOverTitle, mi = interval)
-      add(name = "partialOmegaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle, mi = interval)
+      table$addColumnInfo(name = "partialOmegaLow",  type = "number", title = gettext("Lower"), overtitle = thisOverTitle, mi = mi("effectSizeCI"))
+      table$addColumnInfo(name = "partialOmegaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle, mi = mi("effectSizeCI"))
     }
   }
 
   if (isTRUE(options[["simpleEffectSizePartialEtaSquared"]])) {
-    add(name = "partialEta", type = "number", title = "\u03B7\u00B2\u209A", mi = point)
+    table$addColumnInfo(name = "partialEta", type = "number", title = "\u03B7\u00B2\u209A", mi = mi("gen"))
     if (isTRUE(options[["simpleEffectSizeCi"]])) {
       thisOverTitle <- gettextf("%s%% CI for \u03B7\u00B2\u209A", options[["simpleEffectSizeCiLevel"]] * 100)
-      add(name = "partialEtaLow",  type = "number", title = gettext("Lower"), overtitle = thisOverTitle, mi = interval)
-      add(name = "partialEtaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle, mi = interval)
+      table$addColumnInfo(name = "partialEtaLow",  type = "number", title = gettext("Lower"), overtitle = thisOverTitle, mi = mi("effectSizeCI"))
+      table$addColumnInfo(name = "partialEtaHigh", type = "number", title = gettext("Upper"), overtitle = thisOverTitle, mi = mi("effectSizeCI"))
     }
   }
 

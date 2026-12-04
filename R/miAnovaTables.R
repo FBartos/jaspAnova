@@ -1,10 +1,12 @@
 # Classical ANOVA adapter for the proposed jaspBase table API. The parent is
 # carried through shared helpers on the analysis options for this run only.
-.anovaMiTable <- function(options, ..., note = NULL, unavailable = NULL, signature = NULL, stars = FALSE) {
+.anovaMiTable <- function(options, ..., note = NULL, unavailable = NULL, signature = NULL, stars = FALSE,
+                          test = NULL, family = test, bootstrap = FALSE, by = NULL) {
   parent <- options[[".miParent"]]
   table <- .miTable$new(..., models = attr(parent, "miModels", exact = TRUE),
                         capture = isTRUE(attr(parent, "miCaptureEnabled", exact = TRUE)),
-                        perFitFootnotes = TRUE, anova = list(note = note, unavailable = unavailable, stars = isTRUE(stars),
+                        perFitFootnotes = TRUE, anova = list(family = family, test = test, bootstrap = bootstrap, by = by,
+                                                             note = note, unavailable = unavailable, stars = isTRUE(stars),
                                                              signature = if (isTRUE(attr(parent, "miCaptureEnabled"))) signature))
   if (!is.null(parent)) table$dependOn("miPooling")
   table
@@ -14,7 +16,7 @@
   fields <- names(annotations)
   if (anyDuplicated(fields) || any(!nzchar(fields))) .miDeclarationError("Pooling columns need distinct names.")
   roles <- vapply(annotations, `[[`, "", "stat")
-  supported <- c("id", "gen", "mean", "n", "coef", "se", "df", "t", "p", "lower", "upper",
+  supported <- c("id", "gen", "derived", "mean", "n", "coef", "se", "df", "t", "p", "lower", "upper",
                  "F", "chisq", "df1", "df2", "vs", "omnibusLabel", "omnibusSignature",
                  "omnibusType", "omnibusOperands", "omnibusEffect", "omnibusRow", "unavailable")
   unknown <- which(!roles %in% supported)
@@ -34,7 +36,7 @@
   recipes <- c(recipes, .miGenericRecipes(annotations, keys, carry, labels, missing = "cell"))
   if (!any(roles %in% c("F", "chisq"))) {
     scalar <- Filter(function(a) a$stat %in% c("coef","se","df","t","p","lower","upper"), annotations)
-    primary <- if (is.null(family$family)) "estimates" else family$family
+    primary <- if (!is.null(settings$family)) settings$family else if (!is.null(family$family)) family$family else "estimates"
     families <- vapply(scalar, function(a) if (is.null(a$family)) primary else a$family, "")
     for (id in unique(families))
       recipes[[length(recipes) + 1L]] <- .miAnovaScalarRecipe(id, scalar[families == id], keys, carry, labels, family)
@@ -47,18 +49,31 @@
       display = list(labels = labels, cells = setNames(list(field), field), note = reason))
   }
   if (!length(recipes)) .miDeclarationError("No pooling rule is declared for this table.")
+  for (field in fields[roles == "derived"]) {
+    a <- annotations[[field]]
+    if (!identical(a$operation, "ratio") || !is.character(a$from) || length(a$from) != 2L)
+      .miDeclarationError("A derived ratio needs numerator and denominator columns in ", field, ".")
+    operands <- lapply(a$from, function(column) {
+      candidates <- Filter(function(r) r$rule != "derivedRatio" && column %in% names(r$display$cells), recipes)
+      if (length(candidates) != 1L) .miDeclarationError("Missing or ambiguous pooled operand: ", column)
+      r <- candidates[[1L]]
+      list(output = r$id, column = r$display$cells[[column]])
+    })
+    recipes[[length(recipes) + 1L]] <- list(id = field, rule = "derivedRatio", keys = keys, carry = carry,
+      inputs = list(), ratio = setNames(operands, c("numerator", "denominator")), columns = setNames(list("ratio"), field),
+      display = list(labels = labels, cells = setNames(list(field), field)))
+  }
   if ("vs" %in% roles)
     settings$note <- paste(c(settings$note, "VS-MPR is the Vovk-Sellke maximum p-ratio. It equals 1 / (-e p log(p)) for a pooled p below 1/e and 1 otherwise."), collapse = " ")
   # Place the table note on each output; the renderer displays it once.
   for (i in seq_along(recipes)) {
-    recipes[[i]]$definition <- settings$signature
     if (isTRUE(settings$stars) && identical(recipes[[i]]$rule, "anovaScalar") &&
         any(unlist(recipes[[i]]$columns) == "p")) recipes[[i]]$display$stars <- TRUE
     if (!is.null(settings$note) && recipes[[i]]$rule != "unavailable")
       recipes[[i]]$display$note <- paste(c(settings$note, recipes[[i]]$display$note), collapse = " ")
   }
   ordered <- ".miRowIndex" %in% keys
-  list(descriptor = .miSerializeRecipes(recipes, unique(c(invisibleFields, ".miRowIndex"))),
+  list(descriptor = .miSerializeRecipes(recipes, unique(c(invisibleFields, ".miRowIndex")), definition = settings$signature),
        rowOrder = ordered, hidden = if (ordered) ".miRowIndex")
 }
 
@@ -95,10 +110,7 @@
   notes <- vapply(interval, function(a) {
     quantity <- if (identical(id, "cohenD")) "Cohen's d intervals" else "Confidence intervals"
     group <- if (length(a$by)) paste0(" within each level of ", paste(unlist(a$by), collapse = ", ")) else " within the comparison family"
-    size <- if (!is.null(a$comparisons)) switch(a$method,
-      tukey = paste0(" (", a$comparisons, " means)"), scheffe = paste0(" (contrast rank ", a$comparisons, ")"),
-      paste0(" (", a$comparisons, " comparisons)")) else ""
-    paste0(quantity, " use ", a$method, " adjustment", group, size, ".")
+    paste0(quantity, " use ", a$method, " adjustment", group, ".")
   }, "")
   if (any(vapply(adjustments, function(a) a$method %in% c("tukey", "scheffe"), FALSE)))
     notes <- c(notes, "Tukey and Scheffe adjustments use the pooled t statistic and denominator df for each comparison. Their simultaneous inference is approximate.")

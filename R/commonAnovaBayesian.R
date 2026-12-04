@@ -1526,7 +1526,7 @@ BANOVAcomputMatchedInclusion <- function(effectNames, effects.matrix, interactio
   }
 
   descriptivesTable <- .anovaMiTable(options, title = title,
-                                     note = gettext("The SD is the square root of the mean completed-data variance. The coefficient of variation averages the completed-data coefficients of variation."))
+                                     note = gettext("The SD is the square root of the mean completed-data variance. The coefficient of variation is the pooled SD divided by the pooled mean."))
   descriptivesTable$position <- 1
   descriptivesTable$dependOn(c("dependent", "fixedFactors", "betweenSubjectFactors", "descriptives",
                                "credibleInterval"))
@@ -1541,7 +1541,8 @@ BANOVAcomputMatchedInclusion <- function(effectNames, effects.matrix, interactio
   descriptivesTable$addColumnInfo(name = "Mean",            title = gettext("Mean"),                     type = "number",  mi = mi("mean"))
   descriptivesTable$addColumnInfo(name = "SD",              title = gettext("SD"),                       type = "number",  mi = mi("gen", pool = "rms"))
   descriptivesTable$addColumnInfo(name = "SE",              title = gettext("SE"),                       type = "number",  mi = mi("se"))
-  descriptivesTable$addColumnInfo(name = "coefOfVariation", title = gettext("Coefficient of variation"), type = "number",  mi = mi("gen"))
+  descriptivesTable$addColumnInfo(name = "coefOfVariation", title = gettext("Coefficient of variation"), type = "number",
+                                  mi = mi("derived", operation = "ratio", from = c("SD", "Mean")))
 
   if (!is.null(options[["credibleInterval"]])) {
     overTitle <- gettextf("%s%% Credible Interval", format(100 * options[["credibleInterval"]], digits = 3))

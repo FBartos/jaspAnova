@@ -92,7 +92,7 @@ test_that("Classical order restrictions and descriptives pool in the native tabl
     expect_equal(values("descriptive", "SE"),
                  sqrt(rowMeans(raw("descriptive", "SE")^2) + 1.5 * apply(means, 1L, var)))
     expect_equal(values("descriptive", "SD"), sqrt(rowMeans(raw("descriptive", "SD")^2)))
-    expect_equal(values("descriptive", "coefOfVariation"), rowMeans(raw("descriptive", "coefOfVariation")))
+    expect_equal(values("descriptive", "coefOfVariation"), values("descriptive", "SD") / values("descriptive", "Mean"))
     unavailable <- function(table, fields) {
       for (field in fields) {
         column <- pooled[[ids[[table]]]][[field]]

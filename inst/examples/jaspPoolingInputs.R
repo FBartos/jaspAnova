@@ -511,6 +511,7 @@ validateJaspPoolingDeclarations <- function(reference) {
 }
 
 .jaspRecipeOptions <- list(
+  derivedRatio = "ratio",
   anovaScalar = c("adjustments", "missing"), anovaVariance = "missing",
   rubinScalar = "contrast", previousDifference = "source", coefficientCovariance = "columnTerm",
   combinedDesign = "coordinates", correlationPoint = "missing", meanPoint = c("missing", "threshold")
@@ -524,7 +525,7 @@ validateJaspPoolingDeclarations <- function(reference) {
       identical(descriptor$version, 3L))
     stop(.jaspPoolingString(descriptor$error, "pooling declaration error"), call. = FALSE)
   if (!is.list(descriptor) || anyDuplicated(names(descriptor)) ||
-      !setequal(names(descriptor), c("version", "outputs")) ||
+      !setequal(setdiff(names(descriptor), "definition"), c("version", "outputs")) ||
       !is.numeric(descriptor[["version"]]) || !identical(descriptor[["version"]], 3L))
     stop("Unsupported pooling metadata version on table ", tableId, ".")
   if (!is.list(descriptor$outputs) || !length(descriptor$outputs) || !is.null(names(descriptor$outputs)))
@@ -532,6 +533,10 @@ validateJaspPoolingDeclarations <- function(reference) {
   for (recipe in descriptor$outputs) {
     if (!is.list(recipe) || anyDuplicated(names(recipe)))
       stop("Invalid pooling output recipe on table ", tableId, ".")
+    if (!is.null(descriptor[["definition"]])) {
+      if (!is.null(recipe$definition)) stop("Duplicate pooling definition on ", tableId, ".")
+      recipe$definition <- descriptor[["definition"]]
+    }
     rule <- .jaspPoolingString(recipe$rule, "pooling rule")
     if (rule %in% c("jointZero", "likelihoodD2") || is.null(.jaspPoolingRules[[rule]]))
       stop("Unsupported pooling rule ", rule, " on table ", tableId, ".")
@@ -578,6 +583,15 @@ validateJaspPoolingDeclarations <- function(reference) {
     .readJaspPoolingRecipe(source, fields, available, selectRows, plans[[id]], id, structureOnly))
   names(jobs) <- names(plans)
   for (job in jobs) {
+    for (operand in job$declaration$ratio) {
+      input <- jobs[[operand$output]]
+      if (is.null(input) || !is.null(.jaspPoolingRules[[input$rule]]$derive) ||
+          !operand$column %in% names(input$columns) ||
+          !is.numeric(.jaspPoolingRules[[input$rule]]$statistics[[input$columns[[operand$column]]]]) ||
+          !identical(input$keys, job$keys) ||
+          !identical(input$declaration$keys, job$declaration$keys))
+        stop("A derived ratio needs two aligned pooled columns in the same table.")
+    }
     dependency <- job$declaration$source
     if (is.null(dependency)) next
     input <- jobs[[dependency$output]]
@@ -702,6 +716,13 @@ validateJaspPoolingDeclarations <- function(reference) {
     declaration$source <- list(output = .jaspPoolingString(dep$output, "source output"),
                                column = .jaspPoolingString(dep$column, "source column"), first = dep$first)
   }
+  if (rule == "derivedRatio") {
+    if (!identical(sort(names(recipe$ratio)), c("denominator", "numerator")))
+      stop("A derived ratio needs a numerator and a denominator.")
+    declaration$ratio <- lapply(recipe$ratio, function(x)
+      list(output = .jaspPoolingString(x$output, "ratio source output"),
+           column = .jaspPoolingString(x$column, "ratio source column")))
+  }
   threshold <- NULL
   if (!is.null(recipe$threshold)) {
     bounds <- recipe$threshold
@@ -738,6 +759,7 @@ validateJaspPoolingDeclarations <- function(reference) {
     declaration$contrast <- a
   }
   # Compare sorted bindings, but keep the author's column order in the output.
+  adjustmentSizes <- list()
   if (!is.null(recipe$adjustments)) {
     adjustments <- recipe$adjustments
     if (!is.list(adjustments) || is.null(names(adjustments)) || anyDuplicated(names(adjustments)) ||
@@ -749,16 +771,24 @@ validateJaspPoolingDeclarations <- function(reference) {
       if (columns[[field]] == "p") methods <- c(methods, "holm", "hommel", "BH")
       if (!is.list(a) || !all(names(a) %in% c("method", "by", "comparisons")) || !isTRUE(a$method %in% methods) ||
           !all(.jaspPoolingNames(a$by, "adjustment group") %in% names(carry)) ||
-          (!is.null(a$comparisons) && (!is.numeric(a$comparisons) || length(a$comparisons) != 1L ||
+          (!is.null(a$comparisons) && !identical(a$comparisons, "unavailable") &&
+           (!is.numeric(a$comparisons) || length(a$comparisons) != 1L ||
             !is.finite(a$comparisons) || a$comparisons < 1 || a$comparisons != trunc(a$comparisons))))
         stop("Invalid adjustment for ", field, ".")
       if (a$method %in% c("tukey", "scheffe") && is.null(a$comparisons))
         stop("Supply the number of means for Tukey or the contrast rank for Scheffe.")
-      if (a$method == "tukey" && a$comparisons < 2L) stop("Tukey requires at least two means.")
+      if (!is.null(a$comparisons)) {
+        size <- if (identical(a$comparisons, "unavailable")) NA_real_ else as.double(a$comparisons)
+        if (a$method == "tukey" && isTRUE(size < 2L)) stop("Tukey requires at least two means.")
+        adjustmentSizes[[field]] <- size
+        # Only the requested adjustment is structural. Different fitted ranks
+        # or family sizes affect this column when the retained runs are pooled.
+        adjustments[[field]]$comparisons <- TRUE
+      }
     }
     declaration$adjustments <- adjustments
   }
-  list(declaration = declaration, threshold = threshold, carry = carry, columns = columns)
+  list(declaration = declaration, threshold = threshold, carry = carry, columns = columns, adjustmentSizes = adjustmentSizes)
 }
 
 .readJaspPoolingRecipe <- function(table, fields, available, selectRows, parsed, id, structureOnly) {
@@ -835,7 +865,8 @@ validateJaspPoolingDeclarations <- function(reference) {
   declaration["expectedKeys"] <- list(if (!is.null(parsed$expectedKeys)) rowKeys)
   block <- if (!is.null(kind$poolBlock) && !structureOnly && length(rows)) rows[[1L]][unname(inputs)]
   list(declaration = declaration, keys = rowKeys, rows = operands, block = block,
-       threshold = if (!structureOnly) parsed$threshold, rule = rule, columns = columns,
+       threshold = if (!structureOnly) parsed$threshold, adjustmentSizes = if (!structureOnly) parsed$adjustmentSizes,
+       rule = rule, columns = columns,
        carry = lapply(carry, function(field) {
          if (length(rows)) return(unlist(lapply(rows, function(row) .jaspRowValues(row, field)), use.names = FALSE))
          type <- if (field %in% fields) table$schema$fields[[match(field, fields)]]$type

@@ -311,6 +311,7 @@
     }
     if (any(nzchar(rowMethods)) && !is.null(binding$note))
       notes <- union(notes, binding$note)
+    notes <- union(notes, attr(values, "adjustmentNotes", exact = TRUE))
     methods <- union(methods, rowMethods[nzchar(rowMethods)])
   }
   table$schema$fields <- fields
@@ -462,6 +463,7 @@
 }
 
 .jaspPoolingLegend <- list(
+  derivedRatio = list(symbol = "&thinsp;<sup>\u00f7</sup>", label = "Ratio of pooled values"),
   RubinVariance = list(symbol = "&thinsp;<sup>V</sup>", label = "Rubin total variance for an estimate and its sampling SE"),
   previousDifference = list(symbol = "&thinsp;<sup>Δ</sup>", label = "Difference between pooled model values"),
   combinedDesign = list(symbol = "&thinsp;<sup>G</sup>", label = "Decomposition of the average normalized design cross-product"),
