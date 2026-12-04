@@ -786,7 +786,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       contrastResult[["cohenD_LowerCI"]] <- effectSizeResult[["lower.CL"]]
       contrastResult[["cohenD_UpperCI"]] <- effectSizeResult[["upper.CL"]]
       table <- contrastContainer[[contrastContainerName]][["contrastTable"]]
-      table$mi(definition = contrCoef, source = effectSizeResult, family = "cohenD")
+      table$mi(source = effectSizeResult, family = "cohenD")
 
       if (contrast$decoded == "custom" | length(contrast$variable) > 1) {
         contrastResult$Comparison <- 1:nrow(contrastResult)

@@ -94,11 +94,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
     },
     compile = function(annotations = private$annotations, invisibleFields = private$invisibleFields) {
       if (!is.null(private$anova)) {
-        settings <- private$anova
-        if (!is.null(private$attachments$definition))
-          settings$signature <- digest::digest(list(settings$signature, private$attachments$definition),
-                                               algo = "sha256", serializeVersion = 2L)
-        return(.miAnovaPlan(annotations, invisibleFields, private$contrasts, private$rowOrder, settings))
+        return(.miAnovaPlan(annotations, invisibleFields, private$contrasts, private$rowOrder, private$anova))
       }
       roles <- .miColumnRoles(private$annotations)
       if ("model" %in% roles) {
@@ -201,7 +197,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       invisible(NULL)
     },
     mi = function(family = NULL, adjust = "none", null = 0, scaledCrossproduct = NULL, rowOrder = FALSE, note = NULL,
-                  source = NULL, comparisons = NULL, df = NULL, definition = NULL, omnibus = NULL) {
+                  source = NULL, comparisons = NULL, df = NULL, omnibus = NULL) {
       if (!private$capture) return(invisible(NULL))
       if (!missing(source)) {
         id <- if (is.null(family)) private$anova$family else family
@@ -211,7 +207,6 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       if (!missing(comparisons)) private$attachments$comparisons <- comparisons
       if (!missing(df)) private$attachments$df <- df
       if (!missing(omnibus)) private$attachments$omnibus <- omnibus
-      if (!missing(definition)) private$attachments$definition <- definition
       if (!is.null(note) && private$capture && !is.null(private$anova))
         private$anova$note <- paste(unique(c(private$anova$note, as.character(note))), collapse = " ")
       if (rowOrder) private$rowOrder <- TRUE

@@ -63,36 +63,6 @@ test_that("correction requirements are resolved by the capture adapter", {
   expect_identical(capture$annotations$t$stat, "t")
 })
 
-test_that("numbered contrasts use a definition signature without a second row ID", {
-  capture <- function(weights, score) {
-    cpp <- jaspBase:::create_cpp_jaspResults("Contrasts", NULL)
-    root <- jaspBase:::jaspResultsR$new(cpp)
-    options <- list(.miParent = jaspAnova:::miCapture(root, enabled = TRUE))
-    role <- jaspAnova:::mi
-    for (id in c("contrasts", "sibling")) {
-      table <- jaspAnova:::.anovaMiTable(options, title = id)
-      table$addColumnInfo("Comparison", type = "string", mi = role("id"))
-      table$addColumnInfo("score", type = "number", mi = role("gen"))
-      if (id == "contrasts") table$mi(definition = data.frame(level = c("A", "B"), weight = weights))
-      table$setData(data.frame(Comparison = "1", score = score))
-      root[[id]] <- table
-    }
-    cpp$complete()
-    jsonlite::parse_json(cpp$getResults())
-  }
-  first <- capture(c(-1, 1), 3)
-  same <- capture(c(-1, 1), 7)
-  opposite <- capture(c(1, -1), 7)
-  expect_false(".miWeights" %in% names(first$results$contrasts$data[[1L]]))
-  declaration <- jsonlite::parse_json(first$results$contrasts$data[[1L]][[".miPooling"]])
-  expect_equal(nchar(declaration$definition), 64L)
-  expect_null(declaration$outputs[[1L]]$definition)
-  expect_equal(.miAnovaConsumer$poolJaspResults(list(first, same), first)$contrasts$score$score, 5)
-  result <- .miAnovaConsumer$poolJaspResults(list(first, opposite), first)
-  expect_named(attr(result, "tableErrors"), "contrasts")
-  expect_equal(result$sibling$score$score, 5)
-})
-
 test_that("one unknown or different contrast rank affects only its adjusted columns", {
   capture <- function(rank) {
     cpp <- jaspBase:::create_cpp_jaspResults("Comparisons", NULL)

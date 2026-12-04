@@ -76,10 +76,19 @@ test_that("native one-way tables pool Rubin, D1 and D2 inputs and keep follow-up
   expect_true(any(grepl("Vovk-Sellke maximum p-ratio", notes, fixed = TRUE)))
   expect_true(all(is.na(main$brownOmnibus[["Pr(>F)"]])))
 
+  # SS and MS already have squared outcome units. Both summarize completed fits.
+  native <- lapply(fits, stats::anova)
+  expect_equal(main[["Sum Sq"]][["Sum Sq"]][1L], mean(vapply(native, function(x) x[["Sum Sq"]][1L], 0)))
+  expect_equal(main[["Mean Sq"]][["Mean Sq"]][1L], main[["Sum Sq"]][["Sum Sq"]][1L] / 2)
+
   b <- vapply(fits, function(fit) coef(fit)[["groupb"]], 0)
   u <- vapply(fits, function(fit) vcov(fit)["groupb", "groupb"], 0)
   rubin <- mice::pool.scalar(b, u, n = length(group), k = 3)
   planned <- .miPublicTable(report, "_contrastTable")
+  sourceTable <- .miPublicTable(.miPublicTables(runs[[1L]]$results), "_contrastTable")
+  declaration <- jsonlite::parse_json(sourceTable$data[[1L]][[".miPooling"]])
+  expect_null(declaration$definition)
+  expect_identical(unlist(declaration$outputs[[1L]]$keys, use.names = FALSE), "Comparison")
   expect_equal(.miPublicColumn(planned, "estimate")[1L], rubin$qbar)
   expect_equal(.miPublicColumn(planned, "SE")[1L], sqrt(rubin$t))
   expect_equal(.miPublicColumn(planned, "df")[1L], rubin$df)
