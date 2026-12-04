@@ -1,13 +1,13 @@
-# Classical ANOVA adapter for the proposed jaspBase table API. The parent is
-# carried through shared helpers on the analysis options for this run only.
-.anovaMiTable <- function(options, ..., note = NULL, unavailable = NULL, signature = NULL, stars = FALSE,
-                          test = NULL, family = test, bootstrap = FALSE, by = NULL) {
+# Temporary bridge until jaspBase tables implement mi() and column annotations.
+# Wrap the already-created native table; its display settings and data stay on
+# the same C++ object. Only annotated builders use this bridge.
+.withMiMock <- function(table, options) {
   parent <- options[[".miParent"]]
-  table <- .miTable$new(..., models = attr(parent, "miModels", exact = TRUE),
+  table <- .miTable$new(jaspObject = table$.__enclos_env__$private$jaspObject,
+                        models = attr(parent, "miModels", exact = TRUE),
                         capture = isTRUE(attr(parent, "miCaptureEnabled", exact = TRUE)),
-                        perFitFootnotes = TRUE, anova = list(family = family, test = test, bootstrap = bootstrap, by = by,
-                                                             note = note, unavailable = unavailable, stars = isTRUE(stars),
-                                                             signature = if (isTRUE(attr(parent, "miCaptureEnabled"))) signature))
+                        hasNativeRows = nrow(table$toRObject()) > 0L,
+                        perFitFootnotes = TRUE, anova = list())
   if (!is.null(parent)) table$dependOn("miPooling")
   table
 }
@@ -73,7 +73,7 @@
       recipes[[i]]$display$note <- paste(c(settings$note, recipes[[i]]$display$note), collapse = " ")
   }
   ordered <- ".miRowIndex" %in% keys
-  list(descriptor = .miSerializeRecipes(recipes, unique(c(invisibleFields, ".miRowIndex")), definition = settings$signature),
+  list(descriptor = .miSerializeRecipes(recipes, unique(c(invisibleFields, ".miRowIndex"))),
        rowOrder = ordered, hidden = if (ordered) ".miRowIndex")
 }
 

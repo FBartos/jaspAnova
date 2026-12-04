@@ -533,10 +533,6 @@ validateJaspPoolingDeclarations <- function(reference) {
   for (recipe in descriptor$outputs) {
     if (!is.list(recipe) || anyDuplicated(names(recipe)))
       stop("Invalid pooling output recipe on table ", tableId, ".")
-    if (!is.null(descriptor[["definition"]])) {
-      if (!is.null(recipe$definition)) stop("Duplicate pooling definition on ", tableId, ".")
-      recipe$definition <- descriptor[["definition"]]
-    }
     rule <- .jaspPoolingString(recipe$rule, "pooling rule")
     if (rule %in% c("jointZero", "likelihoodD2") || is.null(.jaspPoolingRules[[rule]]))
       stop("Unsupported pooling rule ", rule, " on table ", tableId, ".")
@@ -706,8 +702,6 @@ validateJaspPoolingDeclarations <- function(reference) {
   declaration <- list(table = table$name, rule = rule, keys = keys, display = recipe[["display"]],
                       identity = identity, inputs = bindingOrder(inputs), carry = bindingOrder(carry),
                       columns = bindingOrder(columns), where = where)
-  if (!is.null(recipe$definition))
-    declaration$definition <- .jaspPoolingString(recipe$definition, "tested restriction definition")
   if (rule == "previousDifference") {
     dep <- recipe$source
     if (!is.list(dep) || !setequal(names(dep), c("output", "column", "first")) || anyDuplicated(names(dep)) ||

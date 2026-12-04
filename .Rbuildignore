@@ -6,3 +6,4 @@
 ^examples$
 ^\.claude$
 ^codecov\.yml$
+^AGENTS\.md$

@@ -1433,7 +1433,7 @@ AnovaRepeatedMeasuresInternal <- function(jaspResults, dataset, options) {
                                                                                        "simpleEffectSizePartialEtaSquared",
                                                                                        "simpleEffectSizePartialOmegaSquared"))
 
-  simpleEffectsTable <- .anovaMiTable(options, title = gettextf("Simple Main Effects - %s", options$simpleMainEffectFactor))
+  simpleEffectsTable <- createJaspTable(title = gettextf("Simple Main Effects - %s", options$simpleMainEffectFactor)) |> .withMiMock(options)
   rmAnovaContainer[["simpleEffectsContainer"]][["simpleEffectsTable"]] <- simpleEffectsTable
 
   # the simple factor must appear in the model terms, but the moderator factors may be missing.

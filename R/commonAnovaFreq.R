@@ -12,7 +12,8 @@
 
   normalizationNote <- if (isTRUE(options$contrastEffectSize))
     gettext("Cohen's d is based on contrast weights rescaled so that the absolute weights sum to 2; it is therefore not affected by the scale of the specified weights.")
-  contrastTable <- .anovaMiTable(options, title = myTitle, note = normalizationNote, family = "contrasts")
+  contrastTable <- createJaspTable(title = myTitle) |> .withMiMock(options)
+  contrastTable$mi(note = normalizationNote, family = "contrasts")
   contrastTable$addColumnInfo(name = "Comparison", type = "string", mi = mi("id"))
   contrastTable$addColumnInfo(name = "estimate", title=gettext("Estimate"), type = "number", mi = mi("coef"))
 
@@ -79,7 +80,7 @@
                        contrastType,
                        paste(contrast$variable, collapse = " \u273B "))
 
-  coefTable <- .anovaMiTable(options, title = myTitle)
+  coefTable <- createJaspTable(title = myTitle) |> .withMiMock(options)
 
   for (thisVar in names(contrCoef)[1:length(contrast$variable)])
     coefTable$addColumnInfo(name = thisVar, type = "string", combine = TRUE, mi = mi("id"))
@@ -96,8 +97,8 @@
                                         dfType = "integer", correction = "none") {
 
   preTitle <- if (!makeBootstrapTable) gettext("Post Hoc Comparisons - ") else gettext("Bootstrapped Post Hoc Comparisons - ")
-  postHocTable <- .anovaMiTable(options, title = paste0(preTitle, myTitle), stars = options$postHocSignificanceFlag,
-                                family = "standardPostHoc", by = byVariable, bootstrap = makeBootstrapTable)
+  postHocTable <- createJaspTable(title = paste0(preTitle, myTitle)) |> .withMiMock(options)
+  postHocTable$mi(stars = options$postHocSignificanceFlag, family = "standardPostHoc")
 
   if (isFALSE(is.null(byVariable))) {
     postHocTable$addColumnInfo(name=byVariable,   title=byVariable, type="string", combine = TRUE, mi = mi("id"))
@@ -204,8 +205,8 @@
 .createMarginalMeansTableAnova <- function(myTitle, options, individualTerms, makeBootstrapTable = FALSE, dfType = "integer" ) {
 
   preTitle <- if (!makeBootstrapTable) gettext("Marginal Means - ") else gettext("Bootstrapped Marginal Means - ")
-  marginalMeansTable <- .anovaMiTable(options, title = paste0(preTitle, myTitle), family = "marginalMeans",
-                                      bootstrap = makeBootstrapTable)
+  marginalMeansTable <- createJaspTable(title = paste0(preTitle, myTitle)) |> .withMiMock(options)
+  marginalMeansTable$mi(family = "marginalMeans")
   correction <- options$marginalMeanCiCorrection
 
   for (i in 1:length(individualTerms))

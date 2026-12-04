@@ -1,6 +1,18 @@
 .miAnovaConsumer <- new.env(parent = globalenv())
 sys.source(system.file("examples", "poolJaspResults.R", package = "jaspAnova", mustWork = TRUE), .miAnovaConsumer)
 
+test_that("the mock adds pooling to the native table created by jaspBase", {
+  cpp <- jaspBase:::create_cpp_jaspResults("Native constructor", NULL)
+  root <- jaspBase:::jaspResultsR$new(cpp)
+  opts <- list(.miParent = jaspAnova:::miCapture(root, enabled = TRUE))
+  native <- jaspBase::createJaspTable(title = "Original", data = data.frame(value = 2), position = 3)
+  table <- jaspAnova:::.withMiMock(native, opts)
+  expect_equal(as.numeric(table$toRObject()[[1L]]), 2)
+  expect_equal(table$position, 3)
+  table$title <- "Renamed"
+  expect_identical(native$title, "Renamed")
+})
+
 test_that("a single Tukey pair retains its t reference at small pooled df", {
   row <- list(estimate = 1, se = 2, t = 0.5, df = 0.5)
   row$p <- 2 * pt(-abs(row$t), row$df)
@@ -28,7 +40,7 @@ test_that("the descriptive CV uses the displayed pooled operands and handles a z
     cpp <- jaspBase:::create_cpp_jaspResults("Descriptives", NULL)
     root <- jaspBase:::jaspResultsR$new(cpp)
     options <- list(.miParent = jaspAnova:::miCapture(root, enabled = TRUE))
-    tab <- jaspAnova:::.anovaMiTable(options, title = "Descriptives")
+    tab <- jaspBase::createJaspTable(title = "Descriptives") |> jaspAnova:::.withMiMock(options)
     role <- jaspAnova:::mi
     tab$addColumnInfo("Group", type = "string", mi = role("id"))
     tab$addColumnInfo("Mean", type = "number", mi = role("gen"))
@@ -68,7 +80,7 @@ test_that("one unknown or different contrast rank affects only its adjusted colu
     cpp <- jaspBase:::create_cpp_jaspResults("Comparisons", NULL)
     root <- jaspBase:::jaspResultsR$new(cpp)
     opts <- list(.miParent = jaspAnova:::miCapture(root, enabled = TRUE))
-    table <- jaspAnova:::.anovaMiTable(opts, title = "Comparisons")
+    table <- jaspBase::createJaspTable(title = "Comparisons") |> jaspAnova:::.withMiMock(opts)
     role <- jaspAnova:::mi
     table$addColumnInfo("term", type = "string", mi = role("id"))
     table$addColumnInfo("estimate", type = "number", mi = role("coef"))

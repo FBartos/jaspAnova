@@ -23,13 +23,6 @@
   if(length(options[["restrictedModels"]]) == 0) return()
 
   models <- .aorGetFittedModels(container, dataset, options, analysis)
-  if (length(models[["restricted"]]) && isTRUE(attr(options[[".miParent"]], "miCaptureEnabled", exact = TRUE))) {
-    models[["restricted"]] <- lapply(models[["restricted"]], function(model) {
-      if (!isTryError(model)) model$miSignature <- .aorRestrictionSignature(model$fit)
-      model
-    })
-  }
-
   unrestricted <- models[['unrestricted']][['fit']]
   .aorModelComparison      (unrestricted, container, dataset, options, models, analysis)
   .aorSingleModelsInference(container, dataset, options, models, analysis)
@@ -135,15 +128,6 @@
 }
 
 # Fitting ----
-.aorRestrictionSignature <- function(fit) {
-  # The fitted matrix encodes inequality direction and puts equality rows first.
-  model <- fit[["model.org"]]
-  .miAnovaHash(list(coefficients = names(fit[["b.restr"]]),
-                    levels = model[["xlevels"]], contrasts = model[["contrasts"]],
-                    constraints = unname(fit[["constraints"]]), rhs = unname(fit[["rhs"]]),
-                    equalities = fit[["neq"]]))
-}
-
 .aorGetUnrestrictedModel <- function(container, dataset, options, analysis) {
   if(!is.null(container[["stateUnrestricted"]])) return(container[["stateUnrestricted"]]$object)
 
@@ -441,19 +425,12 @@
     ready <- FALSE
   }
 
-  signature <- NULL
-  if (ready && isTRUE(attr(options[[".miParent"]], "miCaptureEnabled", exact = TRUE))) {
-    signature <- .miAnovaHash(list(
-      hypotheses = lapply(models[["restricted"]], `[[`, "miSignature"),
-      comparison = options[["restrictedModelComparison"]]
-    ))
-  }
-  .aorModelComparisonTable              (modelComparisonContainer, options, modelComparison, ready, signature)
-  .aorModelComparisonMatrix             (modelComparisonContainer, options, modelComparison, ready, signature)
-  .aorModelComparisonCompareCoefficients(modelComparisonContainer, options, modelComparison, models, ready, signature)
+  .aorModelComparisonTable              (modelComparisonContainer, options, modelComparison, ready)
+  .aorModelComparisonMatrix             (modelComparisonContainer, options, modelComparison, ready)
+  .aorModelComparisonCompareCoefficients(modelComparisonContainer, options, modelComparison, models, ready)
 }
 
-.aorModelComparisonTable <- function(container, options, modelComparison, ready, signature) {
+.aorModelComparisonTable <- function(container, options, modelComparison, ready) {
   if(!is.null(container[["comparisonTable"]])) return()
 
   if(ready) {
@@ -466,12 +443,10 @@
   reference  <- options[["restrictedModelComparisonReference"]]
 
   # define
-  comparisonTable <- .anovaMiTable(options, title = gettext("Model Comparison Table"),
-                                   position = 1,
-                                   dependencies = c("restrictedModelComparisonWeights", "restrictedModelComparisonReference"),
-                                   signature = signature,
-                                   note = gettext("Log-likelihoods, penalties, and information criteria are descriptive averages across completed datasets."))
-  comparisonTable$mi(rowOrder = TRUE)
+  comparisonTable <- createJaspTable(title = gettext("Model Comparison Table"),
+                                     position = 1,
+                                     dependencies = c("restrictedModelComparisonWeights", "restrictedModelComparisonReference")) |> .withMiMock(options)
+  comparisonTable$mi(rowOrder = TRUE, note = gettext("Log-likelihoods, penalties, and information criteria are descriptive averages across completed datasets."))
   weight <- mi("unavailable", reason = gettext("Order-restricted information-criterion weights and their ratios require a model comparison that combines evidence across imputations."))
   comparisonTable$showSpecifiedColumnsOnly <- TRUE
   comparisonTable$addColumnInfo(name = "modelNames", title = gettext("Model"),          type = "string", mi = mi("id"))
@@ -530,7 +505,7 @@
 }
 
 
-.aorModelComparisonMatrix <- function(container, options, modelComparison, ready, signature) {
+.aorModelComparisonMatrix <- function(container, options, modelComparison, ready) {
   if(!is.null(container[["comparisonMatrix"]]) || !options[["restrictedModelComparisonMatrix"]]) return()
 
   if(ready) {
@@ -539,11 +514,10 @@
     type <- ""
   }
   # define
-  comparisonMatrix <- .anovaMiTable(options, title = gettextf("Relative %s-Weights", toupper(type)),
-                                    position = 2,
-                                    dependencies = c("restrictedModelComparisonMatrix"),
-                                    signature = signature,
-                                    unavailable = gettext("Relative information-criterion weights require a model comparison that combines evidence across imputations."))
+  comparisonMatrix <- createJaspTable(title = gettextf("Relative %s-Weights", toupper(type)),
+                                      position = 2,
+                                      dependencies = c("restrictedModelComparisonMatrix")) |> .withMiMock(options)
+  comparisonMatrix$mi(unavailable = gettext("Relative information-criterion weights require a model comparison that combines evidence across imputations."))
   comparisonMatrix$addColumnInfo(name = "model", title = gettext("Model"), mi = mi("id"))
   container[["comparisonMatrix"]] <- comparisonMatrix
 
@@ -567,14 +541,13 @@
   }
 }
 
-.aorModelComparisonCompareCoefficients <- function(container, options, modelComparison, models, ready, signature) {
+.aorModelComparisonCompareCoefficients <- function(container, options, modelComparison, models, ready) {
   if(!is.null(container[["coefficientsTable"]]) || !options[["restrictedModelComparisonCoefficients"]]) return()
 
-  coefficientsTable <- .anovaMiTable(options, title = gettext("Coefficients Comparison"),
-                                     position = 3,
-                                     dependencies = c("restrictedModelComparisonCoefficients", "restrictedModelComparisonCoefficientsHighlight"),
-                                     signature = signature,
-                                     note = gettext("Reported coefficients are descriptive averages across completed datasets."))
+  coefficientsTable <- createJaspTable(title = gettext("Coefficients Comparison"),
+                                       position = 3,
+                                       dependencies = c("restrictedModelComparisonCoefficients", "restrictedModelComparisonCoefficientsHighlight")) |> .withMiMock(options)
+  coefficientsTable$mi(note = gettext("Reported coefficients are descriptive averages across completed datasets."))
   coefficientsTable$showSpecifiedColumnsOnly <- TRUE
   coefficientsTable$addColumnInfo(name = "coef", title = gettext("Coefficient"), type = "string", mi = mi("id"))
 
@@ -680,7 +653,7 @@
 }
 
 .aorModelRestrictionMatrix <- function(container, model, options) {
-  restrictionMatrix <- .anovaMiTable(options, title = gettext("Restriction Matrix"), signature = model$miSignature)
+  restrictionMatrix <- createJaspTable(title = gettext("Restriction Matrix")) |> .withMiMock(options)
   restrictionMatrix$mi(rowOrder = TRUE)
   container[["restrictionMatrix"]] <- restrictionMatrix
 
@@ -711,8 +684,8 @@
     gettext("Reported coefficients average the bootstrap medians across completed datasets.")
   else
     gettext("Reported coefficients are descriptive averages across completed datasets.")
-  coefficientsTable <- .anovaMiTable(options, title = gettext("Coefficients"), note = pointNote,
-                                     signature = model$miSignature)
+  coefficientsTable <- createJaspTable(title = gettext("Coefficients")) |> .withMiMock(options)
+  coefficientsTable$mi(note = pointNote)
   container[["coefficientsTable"]] <- coefficientsTable
 
   coefs <- model[["coefficients"]]
@@ -749,9 +722,8 @@
 .aorInformativeHypothesisTest <- function(container, options, model) {
   if(!is.null(container[["ihtTable"]]) || !model[["informedHypothesisTest"]]) return()
 
-  ihtTable <- .anovaMiTable(options, title = gettext("Informative Hypothesis Tests"), position = 3,
-                           signature = model$miSignature,
-                           unavailable = gettext("Pooling informative hypothesis tests requires a joint test for the imposed restrictions and their hypothesis-specific reference distributions."))
+  ihtTable <- createJaspTable(title = gettext("Informative Hypothesis Tests"), position = 3) |> .withMiMock(options)
+  ihtTable$mi(unavailable = gettext("Pooling informative hypothesis tests requires a joint test for the imposed restrictions and their hypothesis-specific reference distributions."))
   container[["ihtTable"]] <- ihtTable
   ihtTable$showSpecifiedColumnsOnly <- TRUE
 
@@ -863,8 +835,8 @@
     gettext("Reported marginal means average the bootstrap medians across completed datasets.")
   else
     gettext("Reported marginal means are descriptive averages across completed datasets.")
-  marginalMeansTable <- .anovaMiTable(options, title = paste(variables, collapse = " \u273B "),
-                                      position = position, note = pointNote, signature = model$miSignature)
+  marginalMeansTable <- createJaspTable(title = paste(variables, collapse = " \u273B "), position = position) |> .withMiMock(options)
+  marginalMeansTable$mi(note = pointNote)
   container[[tableName]] <- marginalMeansTable
 
   marginalMeansTable$showSpecifiedColumnsOnly <- TRUE

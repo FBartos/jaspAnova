@@ -111,28 +111,43 @@ test_that("Classical order restrictions and descriptives pool in the native tabl
     unavailable("marginal", if (bootstrap) c("SE", "lower.CL", "upper.CL") else "SE")
   }
 
-  forward <- options$restrictedModels
-  forward[[1L]]$summary <- FALSE
-  reverse <- forward
-  reverse[[1L]]$syntax <- "GroupActive > GroupPassive\nGroupPassive > GroupNo"
-  runs <- list(run(dataset, capture = TRUE, bootstrap = FALSE, restrictions = forward),
-               run(second, capture = TRUE, bootstrap = FALSE, restrictions = reverse))
+  hiddenMatrix <- options$restrictedModels
+  hiddenMatrix[[1L]]$summary <- FALSE
+  # The form still says Active < Passive < No in both fits. Change the
+  # completed outcomes so that the first inequality binds only in the second.
+  centred <- dataset$Age - ave(dataset$Age, dataset$Group)
+  ordered <- transform(dataset, Age = centred + c(Active = 10, Passive = 10.2, No = 12)[Group])
+  crossed <- ordered
+  active <- which(crossed$Group == "Active")
+  crossed$Age[active[1L]] <- crossed$Age[active[1L]] + 0.4 * length(active)
+  runs <- list(run(ordered, capture = TRUE, bootstrap = FALSE, restrictions = hiddenMatrix),
+               run(crossed, capture = TRUE, bootstrap = FALSE, restrictions = hiddenMatrix))
   captured <- lapply(runs, tables)
-  affected <- ids[c("comparison", "relative", "coefComparison", "marginal", "iht")]
+  restrictedTables <- ids[c("comparison", "relative", "coefComparison", "marginal", "iht")]
   for (analysis in captured) {
     expect_false(ids[["restriction"]] %in% names(analysis))
-    expect_true(all(affected %in% names(analysis)))
-    expect_true(all(vapply(analysis[affected], function(tab) length(tab$data) > 0L, FALSE)))
+    expect_true(all(restrictedTables %in% names(analysis)))
+    expect_true(all(vapply(analysis[restrictedTables], function(tab) length(tab$data) > 0L, FALSE)))
   }
   modelLabels <- function(analysis)
     vapply(analysis[[ids[["comparison"]]]]$data, `[[`, "", "modelNames")
   expect_identical(modelLabels(captured[[1L]]), modelLabels(captured[[2L]]))
+  marginal <- lapply(captured, function(analysis) {
+    rows <- analysis[[ids[["marginal"]]]]$data
+    setNames(vapply(rows, `[[`, 0, "lsmean"), vapply(rows, `[[`, "", "Group"))
+  })
+  expect_gt(marginal[[1L]][["Passive"]] - marginal[[1L]][["Active"]], 0.1)
+  expect_equal(marginal[[2L]][["Passive"]], marginal[[2L]][["Active"]], tolerance = 1e-6)
   reference <- pooling$jaspPoolingReference(runs[[1L]])
   pooled <- pooling$poolJaspResults(runs, reference)
   report <- tables(pooling$poolJaspAnalysis(runs, reference))
-  expect_false(any(affected %in% names(pooled)))
-  expect_true(all(affected %in% names(attr(pooled, "tableErrors"))))
-  for (id in affected) expect_true(nzchar(report[[id]]$error$errorMessage))
+  expect_true(all(restrictedTables %in% names(pooled)))
+  expect_null(attr(pooled, "tableErrors"))
+  for (id in restrictedTables) expect_null(report[[id]]$error)
+  for (id in restrictedTables) {
+    descriptor <- jsonlite::parse_json(captured[[1L]][[id]]$data[[1L]][[".miPooling"]])
+    expect_null(descriptor$definition)
+  }
   expect_equal(values("descriptive", "Mean"), rowMeans(raw("descriptive", "Mean")))
   expect_null(report[[ids[["descriptive"]]]]$error)
 })

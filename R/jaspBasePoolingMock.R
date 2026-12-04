@@ -173,9 +173,10 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       invisible(NULL)
     }),
   public = list(
-    initialize = function(title = "", data = NULL, ..., models = NULL, capture = FALSE, perFitFootnotes = FALSE, anova = NULL) {
+    initialize = function(title = "", data = NULL, ..., models = NULL, capture = FALSE, perFitFootnotes = FALSE,
+                          anova = NULL, hasNativeRows = FALSE) {
       super$initialize(title = title, data = data, ...)
-      private$hasData <- capture && .miHasRows(data)
+      private$hasData <- capture && (hasNativeRows || .miHasRows(data))
       private$capture <- capture
       private$perFitFootnotes <- perFitFootnotes
       private$models <- models
@@ -197,8 +198,16 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       invisible(NULL)
     },
     mi = function(family = NULL, adjust = "none", null = 0, scaledCrossproduct = NULL, rowOrder = FALSE, note = NULL,
-                  source = NULL, comparisons = NULL, df = NULL, omnibus = NULL) {
+                  source = NULL, comparisons = NULL, df = NULL, omnibus = NULL,
+                  test = NULL, unavailable = NULL, stars = FALSE) {
       if (!private$capture) return(invisible(NULL))
+      if (!is.null(private$anova)) {
+        if (!missing(test)) private$anova$test <- test
+        if (!missing(test) && missing(family)) private$anova$family <- test
+        if (!missing(family) && missing(source)) private$anova$family <- family
+        if (!missing(unavailable)) private$anova$unavailable <- unavailable
+        if (!missing(stars)) private$anova$stars <- isTRUE(stars)
+      }
       if (!missing(source)) {
         id <- if (is.null(family)) private$anova$family else family
         if (is.null(id)) id <- "estimates"
@@ -214,7 +223,8 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
       declareFamily <- (!missing(family) && missing(source)) || !missing(adjust) || !missing(null)
       if (declareFamily)
         private$contrasts <- list(family = family, adjust = adjust, null = null)
-      if (declareFamily || rowOrder || !is.null(note) || !is.null(scaledCrossproduct)) private$checkDeclarationOrder()
+      if (declareFamily || rowOrder || !is.null(note) || !is.null(scaledCrossproduct) ||
+          !missing(test) || !missing(unavailable) || !missing(stars)) private$checkDeclarationOrder()
     },
     setData = function(data, miKey = NULL, miScale = NULL)
       private$write(data, TRUE, NULL, miKey, miScale),
@@ -826,7 +836,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
 # Store once in an existing result row, in the schema-hidden .miPooling column.
 .jaspPoolingDescriptor <- function(...) .miSerializeRecipes(list(...))
 
-.miSerializeRecipes <- function(recipes, invisibleFields = character(), definition = NULL) {
+.miSerializeRecipes <- function(recipes, invisibleFields = character()) {
   # A physical statistic can have the same name as a carried key, e.g. a
   # diagnostic called "modelId". Reserve the key and bind its displayed cell
   # and any downstream calculation to the disambiguated numerical output.
@@ -883,6 +893,5 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
     result
   }
   descriptor <- list(version = 3L, outputs = decodeBindings(outputs))
-  descriptor$definition <- definition
   as.character(jsonlite::toJSON(descriptor, auto_unbox = TRUE, digits = I(17)))
 }

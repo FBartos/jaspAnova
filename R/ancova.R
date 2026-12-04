@@ -548,11 +548,12 @@ AncovaInternal <- function(jaspResults, dataset, options) {
     return()
 
   title <- ifelse(is.null(options$covariates), gettext("ANOVA"), gettext("ANCOVA"))
-  anovaTable <- .anovaMiTable(options, title = title, position = 1,
-                           dependencies = c("homogeneityCorrectionWelch", "homogeneityCorrectionBrown", "homogeneityCorrectionNone",
+  anovaTable <- createJaspTable(title = title,
+                                position = 1,
+                                dependencies = c("homogeneityCorrectionWelch", "homogeneityCorrectionBrown", "homogeneityCorrectionNone",
                                             "vovkSellke", "effectSizeEstimates", "effectSizeEtaSquared",
                                             "effectSizePartialEtaSquared", "effectSizeOmegaSquared",  "effectSizePartialOmegaSquared",
-                                            "effectSizeCi", "effectSizeCiLevel"))
+                                            "effectSizeCi", "effectSizeCiLevel")) |> .withMiMock(options)
 
   corrections <- c("None", "Brown-Forsythe", "Welch")[c(options$homogeneityCorrectionNone,
                                                         options$homogeneityCorrectionBrown,
@@ -1093,8 +1094,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
     }
     if (options$postHocLetterTable) {
-      letterTable <- .anovaMiTable(options, title = paste0("Letter-Based Grouping - ", thisVarName),
-                                   unavailable = gettext("Letter groupings have no pooled recipe for assembling and ordering the Tukey-adjusted pairwise decisions."))
+      letterTable <- createJaspTable(title = paste0("Letter-Based Grouping - ", thisVarName)) |> .withMiMock(options)
+      letterTable$mi(unavailable = gettext("Letter groupings have no pooled recipe for assembling and ordering the Tukey-adjusted pairwise decisions."))
       for (letterVar in postHocVariables[[postHocVarIndex]])
         letterTable$addColumnInfo(name=letterVar, type="string", combine = TRUE, mi = mi("id"))
 
@@ -1178,8 +1179,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   .createPostHocGamesTable <- function(myTitle) {
 
     meansNote <- gettext("Results based on uncorrected means.")
-    postHocTable <- .anovaMiTable(options, title = gettextf("Games-Howell Post Hoc Comparisons - %s", myTitle),
-                                  note = meansNote, test = "gamesHowell")
+    postHocTable <- createJaspTable(title = gettextf("Games-Howell Post Hoc Comparisons - %s", myTitle)) |> .withMiMock(options)
+    postHocTable$mi(note = meansNote, test = "gamesHowell")
 
     postHocTable$addColumnInfo(name="contrast", title=gettext("Comparison"),      type="string", mi = mi("id"))
     postHocTable$addColumnInfo(name="meanDiff", title=gettext("Mean Difference"), type="number", mi = mi("coef"))
@@ -1278,8 +1279,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   .createPostHocDunnettTable <- function(myTitle) {
 
     meansNote <- gettext("Results based on uncorrected means.")
-    postHocTable <- .anovaMiTable(options, title = gettextf("Dunnett Post Hoc Comparisons - %s", myTitle),
-                                  note = meansNote, test = "dunnett")
+    postHocTable <- createJaspTable(title = gettextf("Dunnett Post Hoc Comparisons - %s", myTitle)) |> .withMiMock(options)
+    postHocTable$mi(note = meansNote, test = "dunnett")
 
     postHocTable$addColumnInfo(name="contrast",title=gettext("Comparison"),      type="string", mi = mi("id"))
     postHocTable$addColumnInfo(name="meanDiff",title=gettext("Mean Difference"), type="number", mi = mi("coef"))
@@ -1359,7 +1360,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
 .anovaLevenesTable <- function(anovaContainer, dataset, options, ready) {
 
-  leveneTable <- .anovaMiTable(options, title = gettext("Test for Equality of Variances (Levene's)"))
+  leveneTable <- createJaspTable(title = gettext("Test for Equality of Variances (Levene's)")) |> .withMiMock(options)
   leveneTable$mi(rowOrder = TRUE)
 
   leveneTable$addColumnInfo(name="F",   title=gettext("F"),   type="number", mi = mi("F"))
@@ -1564,7 +1565,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                                                                      "simpleEffectSizePartialOmegaSquared",
                                                                                      "simpleEffectSizeCi",
                                                                                      "simpleEffectSizeCiLevel"))
-  simpleEffectsTable <- .anovaMiTable(options, title = gettextf("Simple Main Effects - %s", options$simpleMainEffectFactor))
+  simpleEffectsTable <- createJaspTable(title = gettextf("Simple Main Effects - %s", options$simpleMainEffectFactor)) |> .withMiMock(options)
 
   anovaContainer[["simpleEffectsContainer"]][["simpleEffectsTable"]] <- simpleEffectsTable
 
@@ -1693,7 +1694,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                                               dependencies = c("kruskalWallisFactors", "kruskalCiLevel",
                                                                                "kruskalEpsilon", "kruskalEta", "postHocTypeDunn",
                                                                                "kruskalEffectSizeEstimates"))
-  kruskalTable <- .anovaMiTable(options, title = gettext("Kruskal-Wallis Test"))
+  kruskalTable <- createJaspTable(title = gettext("Kruskal-Wallis Test")) |> .withMiMock(options)
 
   anovaContainer[["kruskalContainer"]][["kruskalTable"]] <- kruskalTable
 
@@ -1803,8 +1804,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   .createPostHocDunnTable <- function(myTitle) {
 
-    postHocTable <- .anovaMiTable(options, title = gettextf("Dunn's Post Hoc Comparisons - %s", myTitle),
-                                  note = paste(c(effectSizeNote, ignoredNote), collapse = " "), test = "dunn")
+    postHocTable <- createJaspTable(title = gettextf("Dunn's Post Hoc Comparisons - %s", myTitle)) |> .withMiMock(options)
+    postHocTable$mi(note = paste(c(effectSizeNote, ignoredNote), collapse = " "), test = "dunn")
 
     postHocTable$addColumnInfo(name="contrast",   title=gettext("Comparison"),      type="string", mi = mi("id"))
     postHocTable$addColumnInfo(name="z",                                             type="number", mi = mi("z"))

@@ -25,11 +25,11 @@
   }
   comparisons <- attachments$comparisons
   if (!is.null(comparisons)) {
-    context <- .miPairwiseContext(comparisons, settings$by, annotations)
+    context <- .miPairwiseContext(comparisons, annotations)
     bind(".miPair", context$keys, mi("id"))
   } else context <- list()
 
-  boot <- isTRUE(settings$bootstrap)
+  boot <- any(roles == "bootstrap")
   for (field in names(roles)) {
     a <- annotations[[field]]
     role <- a$stat
@@ -47,7 +47,7 @@
       next
     }
     if (!role %in% c("lower", "upper", "p")) next
-    if (is.null(a$by) && !identical(a$comparisons, "allPairs")) a$by <- settings$by
+    if (is.null(a$by) && !identical(a$comparisons, "allPairs")) a$by <- context$by
     method <- a$adjust
     if (is.null(method) || method == "none") next
     # emmeans uses Bonferroni intervals for p-only adjustments.
@@ -107,24 +107,25 @@
 
 # Ordered endpoints distinguish pairs whose displayed labels contain the
 # separator. The emmeans object also owns the family size and contrast space.
-.miPairwiseContext <- function(comparisons, by, annotations) {
+.miPairwiseContext <- function(comparisons, annotations) {
   pairKey <- function(first, second) {
     labels <- function(x) vapply(as.list(x), as.character, "", USE.NAMES = FALSE)
     as.character(jsonlite::toJSON(list(first = labels(first), second = labels(second))))
   }
   if (!inherits(comparisons, "emmGrid"))
     return(list(keys = utils::combn(comparisons, 2L, function(pair) pairKey(pair[1L], pair[2L]))))
+  by <- comparisons@misc$by.vars
   weights <- stats::coef(comparisons)
   gridCols <- seq_len(ncol(weights) - nrow(comparisons@linfct))
   grid <- weights[gridCols]
   keys <- vapply(weights[-gridCols], function(w)
     pairKey(grid[which(w > 0), , drop = FALSE], grid[which(w < 0), , drop = FALSE]), "")
   size <- comparisons@misc$famSize
-  result <- list(keys = unname(keys), allPairs = choose(nrow(grid), 2L))
+  result <- list(keys = unname(keys), allPairs = choose(nrow(grid), 2L), by = by)
   if (is.numeric(size) && length(size) == 1L && isTRUE(size >= 2L)) result$tukey <- size
   if (any(vapply(annotations, function(a) identical(a$adjust, "scheffe"), FALSE))) {
     rows <- seq_len(nrow(comparisons@linfct))
-    groups <- if (is.null(by)) list(rows) else split(rows, comparisons@grid[[by]], drop = TRUE)
+    groups <- if (length(by)) split(rows, lapply(comparisons@grid[by], function(x) match(x, unique(x))), drop = TRUE) else list(rows)
     ranks <- unique(vapply(groups, function(i) {
       L <- comparisons@linfct[i, , drop = FALSE]
       if (anyNA(L)) return(NA_integer_)
