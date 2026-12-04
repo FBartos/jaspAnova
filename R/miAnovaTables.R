@@ -17,7 +17,7 @@
   if (anyDuplicated(fields) || any(!nzchar(fields))) .miDeclarationError("Pooling columns need distinct names.")
   roles <- vapply(annotations, `[[`, "", "stat")
   supported <- c("id", "gen", "derived", "mean", "n", "coef", "se", "df", "t", "p", "lower", "upper",
-                 "F", "chisq", "df1", "df2", "vs", "omnibusLabel", "omnibusSignature",
+                 "F", "chisq", "df1", "df2", "vs", "omnibusLabel", "omnibusGroups",
                  "omnibusType", "omnibusOperands", "omnibusEffect", "omnibusRow", "unavailable")
   unknown <- which(!roles %in% supported)
   if (length(unknown)) .miDeclarationError("Unknown ANOVA pooling role on ", fields[unknown[1L]], ".")

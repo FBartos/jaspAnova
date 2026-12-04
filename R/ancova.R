@@ -56,10 +56,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   .anovaCheckErrors(dataset, options, ready)
 
   .anovaModelContainer(anovaContainer, dataset, options, ready)
-  if (ready && capture && !is.null(anovaContainer[["model"]])) {
-    fit <- anovaContainer[["model"]]$object
-    options$.miParent <- .miRegisterAnovaFit(options$.miParent, fit, options$wlsWeights)
-  }
+  if (ready && capture && !is.null(anovaContainer[["model"]]))
+    options$.miParent <- registerMiModel(options$.miParent, "anova", anovaContainer[["model"]]$object)
 
   .anovaTable(anovaContainer, options, ready)
 
@@ -1396,7 +1394,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
 
   leveneRows <- data.frame(F = leveneResult$`F value`[1], df1 = leveneResult$Df[1], df2 = leveneResult$Df[2],
                           p = leveneResult$`Pr(>F)`[1], vovkSellke = VovkSellkeMPR(leveneResult$`Pr(>F)`[1]))
-  leveneTable$mi(omnibus = .miLeveneGroups(model, dataset[.v(options$fixedFactors)]))
+  leveneTable$mi(omnibus = .miLeveneGroups(dataset[.v(options$fixedFactors)]))
   leveneTable$setData(leveneRows)
 
   return()
@@ -1678,8 +1676,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
                                                                                 fullAnovaDf, options))
   }
 
-  simpleEffectsTable$mi(omnibus = .miSimpleEffectTests(simpleFits, anovaContainer[["model"]]$object,
-    simpleEffectResult, simpleMainEffectFactorBase64, moderatorTerms, options, fullAnovaDf, fullAnovaMS))
+  simpleEffectsTable$mi(omnibus = .miSimpleEffectTests(simpleFits, simpleEffectResult,
+    simpleMainEffectFactorBase64, options$sumOfSquares, fullAnovaDf, fullAnovaMS))
   simpleEffectsTable$setData(simpleEffectResult)
 
   return()

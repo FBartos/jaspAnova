@@ -18,8 +18,7 @@ miCapture <- function(parent, option = NULL, enabled) {
   parent
 }
 
-registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit$weights), referenceOnly = FALSE,
-                            fitIdentity = NULL) {
+registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit$weights), referenceOnly = FALSE) {
   models <- attr(parent, "miModels", exact = TRUE)
   if (!is.character(id) || length(id) != 1L || is.na(id) || !nzchar(trimws(id)) ||
       !is.character(label) || length(label) != 1L || is.na(label) || !nzchar(trimws(label)))
@@ -50,7 +49,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
 
   models[[id]] <- list(id = id, label = label, beta = beta, terms = terms, df = df, se = se,
                        fit = fit, referenceOnly = referenceOnly,
-                       fisherR2 = !weighted && "(Intercept)" %in% terms, fitIdentity = fitIdentity)
+                       fisherR2 = !weighted && "(Intercept)" %in% terms)
   attr(parent, "miModels") <- models
   parent
 }
@@ -70,14 +69,8 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
     markTable = function() {
       metadata <- list(.miPooling = private$plan$descriptor)
       # Keep model identities for run matching even on an invalid model table.
-      modelTable <- any(vapply(private$annotations, function(a) is.list(a) && identical(a$stat, "model"), FALSE))
-      if ((modelTable || !is.null(private$anova)) && length(private$models))
+      if (length(private$models))
         metadata$.miModels <- as.character(jsonlite::toJSON(lapply(private$models, `[[`, "terms")))
-      if (!is.null(private$anova)) {
-        fitIdentity <- private$models[["anova"]]$fitIdentity
-        if (!is.null(fitIdentity))
-          metadata$.miFitIdentity <- as.character(jsonlite::toJSON(fitIdentity, auto_unbox = TRUE))
-      }
       if (private$perFitFootnotes) metadata$.miPerFitFootnotes <- "true"
       private$declareHidden(names(metadata))
       for (field in names(metadata)) private$setField(field, metadata[[field]])
@@ -241,7 +234,7 @@ registerMiModel <- function(parent, id, fit, label = id, weighted = !is.null(fit
 
 .miTableFieldTypes <- c(
   .miRowIndex = "integer",
-  .miPooling = "string", .miModels = "string", .miFitIdentity = "string", .miPerFitFootnotes = "string",
+  .miPooling = "string", .miModels = "string", .miPerFitFootnotes = "string",
   .miModelId = "string", .miTermId = "string", .miCompleteDf = "integer",
   .miRole = "string", .miRow = "string", .miScale = "string", .miBeta = "number", .miGram = "string",
   .miHypothesisId = "string", .miReferenceModelId = "string", .miTermIds = "string",

@@ -5,10 +5,11 @@
   scalar <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
   q <- operands$testDf
   if (!scalar(q) || q < 1L || q != trunc(q) || !scalar(operands$completeDf) || operands$completeDf < 1L ||
-      !is.character(operands$basis) || length(operands$basis) != 1L || is.na(operands$basis) ||
       !is.numeric(operands$estimate) || length(operands$estimate) != q || any(!is.finite(operands$estimate)) ||
       !is.matrix(operands$covariance) || !is.numeric(operands$covariance) || !identical(dim(operands$covariance), rep(as.integer(q), 2L)) ||
       !is.matrix(operands$hypothesis) || !is.numeric(operands$hypothesis) || nrow(operands$hypothesis) != q ||
+      (!is.null(operands$basis) && (!is.list(operands$basis) || !is.character(operands$basis$columns) ||
+                                    ncol(operands$hypothesis) != length(operands$basis$columns))) ||
       any(!is.finite(operands$hypothesis)))
     .jaspImputationFailure("operand", "Invalid signed ANOVA test operands for ", id, ".")
   list(estimateVector = operands$estimate, covariance = operands$covariance,

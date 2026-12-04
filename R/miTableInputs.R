@@ -16,7 +16,7 @@
 
   omnibus <- attachments$omnibus
   if (length(omnibus)) {
-    fields <- c(signature = "omnibusSignature", operands = "omnibusOperands", type = "omnibusType",
+    fields <- c(groups = "omnibusGroups", operands = "omnibusOperands", type = "omnibusType",
                 block = "id", term = "id", row = "omnibusRow")
     for (key in names(omnibus)) {
       field <- paste0(".miOmnibus", toupper(substr(key, 1L, 1L)), substring(key, 2L))
