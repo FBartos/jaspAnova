@@ -85,9 +85,16 @@ test_that("the tables of a one-way ANOVA are pooled", {
   expect_equal(unname(as.matrix(miTable(pooled, "_contrastTable")[c("estimate", "SE", "df")])), contrasts)
 
   # only the differences and their SEs are pooled
-  for (id in c("_postHocGamesContainer_group", "_postHocDunnettContainer_group"))
-    expect_true(all(is.finite(miTable(pooled, id)$SE)))
-  expect_equal(miTable(pooled, "_postHocDunnettContainer_group")$meanDiff, contrasts[, 1L])
+  expect_equal(unname(as.matrix(miTable(pooled, "_postHocDunnettContainer_group")[c("meanDiff", "SE")])), contrasts[, 1:2])
+  games  <- miTable(pooled, "_postHocGamesContainer_group")
+  pairs  <- combn(levels(miOneWay[[1L]]$group), 2L)
+  welch  <- lapply(miOneWay, function(data) apply(pairs, 2L, function(pair) {
+    x <- split(data$score, data$group)[pair]
+    c(mean(x[[2L]]) - mean(x[[1L]]), var(x[[1L]]) / length(x[[1L]]) + var(x[[2L]]) / length(x[[2L]]))
+  }))
+  between <- apply(sapply(welch, function(x) x[1L, ]), 1L, var)
+  expect_equal(abs(games$meanDiff), abs(Reduce(`+`, welch)[1L, ] / 4))
+  expect_equal(games$SE, sqrt(Reduce(`+`, welch)[2L, ] / 4 + (1 + 1 / 4) * between))
   expect_identical(unique(miText(miTable(report, "_postHocGamesContainer_group"), "pTukey")), "NA")
   expect_identical(unique(miText(miTable(report, "_postHocDunnettContainer_group"), "p")), "NA")
   expect_identical(unique(miText(miTable(report, "_dunnContainer_group"), "pval")), "NA")
@@ -99,15 +106,32 @@ test_that("the tables of a one-way ANOVA are pooled", {
 
 test_that("all types of sums of squares and simple effects reproduce the ordinary tests", {
   skip_if_not_installed("mice")
+  skip_if_not_installed("mitml")
+  # D1 of the coefficients of one term. `error` is the fit that gives the residual variance.
+  joint <- function(fits, term, errors = fits) {
+    index    <- which(fits[[1L]]$assign == match(term, attr(terms(fits[[1L]]), "term.labels")))
+    estimate <- matrix(vapply(fits, function(fit) unname(coef(fit)[index]), numeric(length(index))), length(index))
+    variance <- Map(function(fit, error) summary(fit)$cov.unscaled[index, index] * sigma(error)^2, fits, errors)
+    pooled   <- getFromNamespace(".D1", "mitml")(estimate, array(unlist(variance), c(length(index), length(index), length(fits))), df.residual(errors[[1L]]))
+    c(drop(pooled$F), length(index), pooled$v)
+  }
+  contr <- list(group = "contr.sum", site = "contr.sum")
+  full  <- lapply(miTwoWay, function(data) lm(score ~ group * site, data, contrasts = contr))
   for (type in c("type1", "type2", "type3")) {
     runs   <- lapply(miTwoWay, miRun, fixedFactors = ~ group + site, modelTerms = ~ group * site, sumOfSquares = type,
                      simpleMainEffectFactor = ~ group, simpleMainEffectModeratorFactorOne = ~ site)
     anova  <- miTable(miPool(runs), "_anovaTable")
     expect_true(all(is.finite(anova[["F value"]][1:3])), info = type)
+    if (type == "type3") for (i in 1:2)
+      expect_equal(c(anova[i, "F value"], anova[i, "Df"]), joint(full, c("group", "site")[i])[1:2])
     # the interaction is the same hypothesis in every type
     d1 <- as.numeric(mice::D1(mice::as.mira(miFits(miTwoWay, score ~ group * site)), mice::as.mira(miFits(miTwoWay, score ~ group + site)))$result[1L, 1:4])
     expect_equal(unlist(anova[3L, c("F value", "Df", "Pr(>F)")], use.names = FALSE), d1[c(1, 2, 4)], info = type)
-    expect_true(all(is.finite(miTable(miPool(runs), "_simpleEffectsTable")[["F value"]])), info = type)
+    simple <- vapply(c("A", "B"), function(level)
+      joint(lapply(miTwoWay, function(data) lm(score ~ group, data[data$site == level, ])), "group", full), numeric(3))
+    pooled <- miTable(miPool(runs), "_simpleEffectsTable")
+    expect_equal(unname(t(pooled[c("F value", "Df")])), unname(simple[1:2, ]), ignore_attr = TRUE, info = type)
+    expect_equal(pooled[["Pr(>F)"]], unname(pf(simple[1L, ], 2, simple[3L, ], lower.tail = FALSE)), info = type)
   }
 })
 
@@ -161,6 +185,16 @@ test_that("pooling data do not change the tables, and factor levels keep their l
   pairs  <- combn(dose, 2)
   expect_identical(list(miText(table, "contrast_A"), miText(table, "contrast_B")), list(pairs[1L, ], pairs[2L, ]))
   expect_true(any(grepl("Results are averaged over the levels of: setting", miNotes(table), fixed = TRUE)))
+})
+
+test_that("contrasts with the same label are told apart", {
+  set.seed(7)
+  data   <- data.frame(dose = gl(4, 6, labels = c("a", "b - c", "a - b", "c")), score = rnorm(24)) # a - (b - c) and (a - b) - c
+  runs   <- lapply(1:2, function(i) miRun(transform(data, score = score + i * (as.integer(dose) == 1)), fixedFactors = ~ dose, modelTerms = ~ dose,
+                                          contrasts = list(list(contrast = "repeated", variable = "dose"))))
+  pooled <- miTable(miPool(runs), "_contrastTable")
+  means  <- tapply(data$score, data$dose, mean) + c(1.5, 0, 0, 0)
+  expect_equal(abs(pooled$estimate), abs(as.numeric(diff(means))))
 })
 
 test_that("bootstrapped tables keep their t-tests", {

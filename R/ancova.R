@@ -649,7 +649,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   model <- anovaContainer[["anovaResult"]]$object
   anovaRows <- model[setdiff(names(model), c("emptyCellFootnote", "welchFootnote"))]
   anovaTable$mi(tests = .anovaTableTests(anovaRows, options$sumOfSquares))
-  anovaTable$mi(note = gettext("The classical residual row reports the residual degrees of freedom of the completed data sets."))
+  if ("result" %in% names(anovaRows))
+    anovaTable$mi(note = gettext("The classical residual row reports the residual degrees of freedom of the completed data sets."))
   anovaRows <- do.call(rbind, anovaRows)
   anovaTable$setData(anovaRows, miKey = rownames(anovaRows))
 
@@ -793,6 +794,8 @@ AncovaInternal <- function(jaspResults, dataset, options) {
         }
       }
 
+      table <- contrastContainer[[contrastContainerName]][["contrastTable"]]
+      table$mi(comparisons = contrastResult)
       contrCoef <- coef(contrastResult)
       colnames(contrCoef) <- c(contrast$variable, paste("Comparison", 1: (ncol(contrCoef) - length(contrast$variable))))
 
@@ -803,7 +806,6 @@ AncovaInternal <- function(jaspResults, dataset, options) {
       contrastResult[["cohenD"]] <- effectSizeResult[["effect.size"]]
       contrastResult[["cohenD_LowerCI"]] <- effectSizeResult[["lower.CL"]]
       contrastResult[["cohenD_UpperCI"]] <- effectSizeResult[["upper.CL"]]
-      table <- contrastContainer[[contrastContainerName]][["contrastTable"]]
       table$mi(source = effectSizeResult, family = "cohenD")
 
       if (contrast$decoded == "custom" | length(contrast$variable) > 1) {
