@@ -122,8 +122,12 @@ test_that("all types of sums of squares and simple effects reproduce the ordinar
                      simpleMainEffectFactor = ~ group, simpleMainEffectModeratorFactorOne = ~ site)
     anova  <- miTable(miPool(runs), "_anovaTable")
     expect_true(all(is.finite(anova[["F value"]][1:3])), info = type)
-    if (type == "type3") for (i in 1:2)
-      expect_equal(c(anova[i, "F value"], anova[i, "Df"]), joint(full, c("group", "site")[i])[1:2])
+    # the model in which the main effect has this sum of squares
+    models <- switch(type, type1 = list(score ~ group, score ~ group + site), type2 = rep(list(score ~ group + site), 2), type3 = rep(list(score ~ group * site), 2))
+    for (i in 1:2) {
+      fits <- lapply(miTwoWay, function(data) lm(models[[i]], data, contrasts = contr[intersect(c("group", "site"), all.vars(models[[i]]))]))
+      expect_equal(c(anova[i, "F value"], anova[i, "Df"]), joint(fits, c("group", "site")[i], full)[1:2], info = paste(type, i))
+    }
     # the interaction is the same hypothesis in every type
     d1 <- as.numeric(mice::D1(mice::as.mira(miFits(miTwoWay, score ~ group * site)), mice::as.mira(miFits(miTwoWay, score ~ group + site)))$result[1L, 1:4])
     expect_equal(unlist(anova[3L, c("F value", "Df", "Pr(>F)")], use.names = FALSE), d1[c(1, 2, 4)], info = type)
@@ -194,7 +198,39 @@ test_that("contrasts with the same label are told apart", {
                                           contrasts = list(list(contrast = "repeated", variable = "dose"))))
   pooled <- miTable(miPool(runs), "_contrastTable")
   means  <- tapply(data$score, data$dose, mean) + c(1.5, 0, 0, 0)
-  expect_equal(abs(pooled$estimate), abs(as.numeric(diff(means))))
+  expect_equal(pooled$estimate, -as.numeric(diff(means))) # every level minus the next one
+})
+
+test_that("weights, custom contrasts, corrected marginal means and letter groupings are pooled or explained", {
+  skip_if_not_installed("mice")
+  data   <- lapply(miOneWay, function(data) transform(data, w = rep(1:3, 13)))
+  custom <- list(list(value = "group", values = list(
+    list(isContrast = FALSE, levels = c("a", "b", "c"), name = "group",      values = c("a", "b", "c")),
+    list(isContrast = TRUE,  levels = c("a", "b", "c"), name = "Contrast 1", values = c(1, -0.5, -0.5)),
+    list(isContrast = TRUE,  levels = c("a", "b", "c"), name = "Contrast 2", values = c(0, 1, -1)))))
+  runs   <- lapply(data, miRun, fixedFactors = ~ group, modelTerms = ~ group, wlsWeights = ~ w, marginalMeanTerms = ~ group,
+                   marginalMeanComparedToZero = TRUE, marginalMeanCiCorrection = "sidak")
+  tables <- miPool(runs)
+  fits   <- lapply(data, function(data) lm(score ~ group, data, weights = w))
+  wald   <- mice::D1(mice::as.mira(fits), mice::as.mira(lapply(data, function(data) lm(score ~ 1, data, weights = w))))$result
+  expect_equal(miTable(tables, "anovaTable")[1L, "F value"], wald[[1L, "F.value"]])
+
+  means  <- miTable(tables, "group") # every interval has the level that three intervals need
+  expected <- miRubin(fits, function(fit) { x <- as.data.frame(emmeans::emmeans(fit, "group")); data.frame(estimate = x$emmean, SE = x$SE, df = x$df) })
+  expect_equal(means$lsmean, expected[, 1L])
+  expect_equal(means$upper.CL, expected[, 1L] + qt((1 + 0.95^(1 / 3)) / 2, expected[, 3L]) * expected[, 2L])
+
+  runs   <- lapply(miOneWay, miRun, fixedFactors = ~ group, modelTerms = ~ group, postHocTerms = ~ group, postHocLetterTable = TRUE,
+                   contrasts = list(list(contrast = "custom", variable = "group")), customContrasts = custom)
+  tables <- miPool(runs)
+  fits   <- miFits(miOneWay, score ~ group)
+  weights <- list(c(1, -0.5, -0.5), c(0, 1, -1))
+  expected <- miRubin(fits, function(fit) as.data.frame(emmeans::contrast(emmeans::emmeans(fit, "group"), weights)))
+  expect_equal(miTable(tables, "_contrastTable")$estimate, expected[, 1L])
+  expect_equal(miTable(tables, "_contrastTable")$SE, expected[, 2L])
+
+  letters <- miTable(miTables(jaspBase::poolJaspAnalysis(runs, runs[[1L]])), "LetterTable")
+  expect_true(any(grepl("no pooled recipe", miNotes(letters))))
 })
 
 test_that("bootstrapped tables keep their t-tests", {

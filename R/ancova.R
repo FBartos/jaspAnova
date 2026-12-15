@@ -45,7 +45,7 @@ AncovaInternal <- function(jaspResults, dataset, options) {
   originalN <- nrow(dataset)
   if (length(analysisVars) > 0L)
     dataset <- jaspBase::excludeNaListwise(dataset, columns = analysisVars)
-  if (ready && isTRUE(options$miPooling) && nrow(dataset) != originalN)
+  if (ready && jaspBase::isCapturingMi() && nrow(dataset) != originalN)
     .quitAnalysis(gettext("Multiple-imputation pooling requires completed values for every assigned observation."))
   dataset <- droplevels(dataset)
 
