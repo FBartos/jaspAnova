@@ -15,7 +15,6 @@ Imports:
   boot,
   car,
   colorspace,
-  digest,
   emmeans (>= 1.7.4),
   effectsize,
   ggplot2,
@@ -30,17 +29,9 @@ Imports:
   mvShapiroTest,
   onewaytests,
   plyr,
-  jsonlite,
-  R6,
   stringi,
   stringr,
   restriktor
-Suggests:
-  mice,
-  mitml,
-  jaspTools,
-  jaspSyntax,
-  testthat
 Remotes:
   jasp-stats/jaspBase,
   jasp-stats/jaspDescriptives,

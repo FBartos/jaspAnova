@@ -1525,7 +1525,7 @@ BANOVAcomputMatchedInclusion <- function(effectNames, effects.matrix, interactio
     }
   }
 
-  descriptivesTable <- createJaspTable(title = title) |> .withMiMock(options)
+  descriptivesTable <- createJaspTable(title = title)
   descriptivesTable$mi(note = gettext("The SD is the square root of the mean completed-data variance. The coefficient of variation is the pooled SD divided by the pooled mean."))
   descriptivesTable$position <- 1
   descriptivesTable$dependOn(c("dependent", "fixedFactors", "betweenSubjectFactors", "descriptives",

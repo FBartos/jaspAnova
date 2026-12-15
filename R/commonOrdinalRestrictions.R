@@ -23,6 +23,7 @@
   if(length(options[["restrictedModels"]]) == 0) return()
 
   models <- .aorGetFittedModels(container, dataset, options, analysis)
+
   unrestricted <- models[['unrestricted']][['fit']]
   .aorModelComparison      (unrestricted, container, dataset, options, models, analysis)
   .aorSingleModelsInference(container, dataset, options, models, analysis)
@@ -443,9 +444,10 @@
   reference  <- options[["restrictedModelComparisonReference"]]
 
   # define
-  comparisonTable <- createJaspTable(title = gettext("Model Comparison Table"),
-                                     position = 1,
-                                     dependencies = c("restrictedModelComparisonWeights", "restrictedModelComparisonReference")) |> .withMiMock(options)
+  comparisonTable <- createJaspTable(title        = gettext("Model Comparison Table"),
+                                     position     = 1,
+                                     dependencies = c("restrictedModelComparisonWeights", "restrictedModelComparisonReference")
+                                     )
   comparisonTable$mi(rowOrder = TRUE, note = gettext("Log-likelihoods, penalties, and information criteria are descriptive averages across completed datasets."))
   weight <- mi("unavailable", reason = gettext("Order-restricted information-criterion weights and their ratios require a model comparison that combines evidence across imputations."))
   comparisonTable$showSpecifiedColumnsOnly <- TRUE
@@ -514,9 +516,10 @@
     type <- ""
   }
   # define
-  comparisonMatrix <- createJaspTable(title = gettextf("Relative %s-Weights", toupper(type)),
-                                      position = 2,
-                                      dependencies = c("restrictedModelComparisonMatrix")) |> .withMiMock(options)
+  comparisonMatrix <- createJaspTable(title        = gettextf("Relative %s-Weights", toupper(type)),
+                                      position     = 2,
+                                      dependencies = c("restrictedModelComparisonMatrix")
+                                      )
   comparisonMatrix$mi(unavailable = gettext("Relative information-criterion weights require a model comparison that combines evidence across imputations."))
   comparisonMatrix$addColumnInfo(name = "model", title = gettext("Model"), mi = mi("id"))
   container[["comparisonMatrix"]] <- comparisonMatrix
@@ -544,9 +547,10 @@
 .aorModelComparisonCompareCoefficients <- function(container, options, modelComparison, models, ready) {
   if(!is.null(container[["coefficientsTable"]]) || !options[["restrictedModelComparisonCoefficients"]]) return()
 
-  coefficientsTable <- createJaspTable(title = gettext("Coefficients Comparison"),
-                                       position = 3,
-                                       dependencies = c("restrictedModelComparisonCoefficients", "restrictedModelComparisonCoefficientsHighlight")) |> .withMiMock(options)
+  coefficientsTable <- createJaspTable(title        = gettext("Coefficients Comparison"),
+                                       position     = 3,
+                                       dependencies = c("restrictedModelComparisonCoefficients", "restrictedModelComparisonCoefficientsHighlight")
+                                       )
   coefficientsTable$mi(note = gettext("Reported coefficients are descriptive averages across completed datasets."))
   coefficientsTable$showSpecifiedColumnsOnly <- TRUE
   coefficientsTable$addColumnInfo(name = "coef", title = gettext("Coefficient"), type = "string", mi = mi("id"))
@@ -648,12 +652,12 @@
     position  = 1
   )
 
-  .aorModelRestrictionMatrix(modelSummaryContainer, model, options)
+  .aorModelRestrictionMatrix(modelSummaryContainer, model)
   .aorModelCoefficients     (modelSummaryContainer, model, options)
 }
 
-.aorModelRestrictionMatrix <- function(container, model, options) {
-  restrictionMatrix <- createJaspTable(title = gettext("Restriction Matrix")) |> .withMiMock(options)
+.aorModelRestrictionMatrix <- function(container, model) {
+  restrictionMatrix <- createJaspTable(title = gettext("Restriction Matrix"))
   restrictionMatrix$mi(rowOrder = TRUE)
   container[["restrictionMatrix"]] <- restrictionMatrix
 
@@ -684,7 +688,7 @@
     gettext("Reported coefficients average the bootstrap medians across completed datasets.")
   else
     gettext("Reported coefficients are descriptive averages across completed datasets.")
-  coefficientsTable <- createJaspTable(title = gettext("Coefficients")) |> .withMiMock(options)
+  coefficientsTable <- createJaspTable(title = gettext("Coefficients"))
   coefficientsTable$mi(note = pointNote)
   container[["coefficientsTable"]] <- coefficientsTable
 
@@ -708,7 +712,7 @@
       interval <- mi("unavailable", reason = gettext("Percentile intervals require a bootstrap procedure that combines imputation and resampling."))
       coefficientsTable$addColumnInfo(name = "lower",    title = gettext("Lower"),       type = "number", overtitle = overtitle, mi = interval)
       coefficientsTable$addColumnInfo(name = "upper",    title = gettext("Upper"),       type = "number", overtitle = overtitle, mi = interval)
-      coefficientsTable$addFootnote(gettextf("Estimates based on %s successful bootstrap replicates.", model[["bootstrapSamples"]]))
+      coefficientsTable$addFootnote(gettextf("Estimates based on %s successful bootstrap replicates.", model[["bootstrapSamples"]]), mi = FALSE)
     }
 
     coefficientsTable$setData(coefs)
@@ -722,7 +726,7 @@
 .aorInformativeHypothesisTest <- function(container, options, model) {
   if(!is.null(container[["ihtTable"]]) || !model[["informedHypothesisTest"]]) return()
 
-  ihtTable <- createJaspTable(title = gettext("Informative Hypothesis Tests"), position = 3) |> .withMiMock(options)
+  ihtTable <- createJaspTable(title = gettext("Informative Hypothesis Tests"), position = 3)
   ihtTable$mi(unavailable = gettext("Pooling informative hypothesis tests requires a joint test for the imposed restrictions and their hypothesis-specific reference distributions."))
   container[["ihtTable"]] <- ihtTable
   ihtTable$showSpecifiedColumnsOnly <- TRUE
@@ -835,7 +839,7 @@
     gettext("Reported marginal means average the bootstrap medians across completed datasets.")
   else
     gettext("Reported marginal means are descriptive averages across completed datasets.")
-  marginalMeansTable <- createJaspTable(title = paste(variables, collapse = " \u273B "), position = position) |> .withMiMock(options)
+  marginalMeansTable <- createJaspTable(title = paste(variables, collapse = " \u273B "), position = position)
   marginalMeansTable$mi(note = pointNote)
   container[[tableName]] <- marginalMeansTable
 
@@ -856,7 +860,7 @@
     marginalMeansTable$addColumnInfo(name="lower.CL", title = gettext("Lower"),         type="number", overtitle = overtitle, mi = interval)
     marginalMeansTable$addColumnInfo(name="upper.CL", title = gettext("Upper"),         type="number", overtitle = overtitle, mi = interval)
 
-    marginalMeansTable$addFootnote(gettextf("Estimates based on %s successful bootstrap replicates.", model[["bootstrapSamples"]]))
+    marginalMeansTable$addFootnote(gettextf("Estimates based on %s successful bootstrap replicates.", model[["bootstrapSamples"]]), mi = FALSE)
   }
 
   # fill
